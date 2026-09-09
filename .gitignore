@@ -1,0 +1,47 @@
+HELP.md
+.gradle
+build/
+
+### Secrets ###
+# 인증정보는 절대 커밋하지 않는다. .env.example만 추적한다.
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+application-local.yml
+application-secret.yml
+!gradle/wrapper/gradle-wrapper.jar
+!**/src/main/**/build/
+!**/src/test/**/build/
+
+### STS ###
+.apt_generated
+.classpath
+.factorypath
+.project
+.settings
+.springBeans
+.sts4-cache
+bin/
+!**/src/main/**/bin/
+!**/src/test/**/bin/
+
+### IntelliJ IDEA ###
+.idea
+*.iws
+*.iml
+*.ipr
+out/
+!**/src/main/**/out/
+!**/src/test/**/out/
+
+### NetBeans ###
+/nbproject/private/
+/nbbuild/
+/dist/
+/nbdist/
+/.nb-gradle/
+
+### VS Code ###
+.vscode/
