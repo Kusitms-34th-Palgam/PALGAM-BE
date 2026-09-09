@@ -42,15 +42,39 @@ export $(grep -v '^#' .env | xargs)
 
 ## 패키지 구조
 
-기술 계층이 아니라 기능으로 먼저 나눈다.
+최상위는 계층, 그 아래를 도메인으로 나눈다.
 
 ```
 com.palgam
-├── collection/     외부 자료 수집
-├── analysis/       수집 문서 해석, 그룹화, 점수 계산
-├── trend/          사용자에게 제공할 트렌드 조회
-└── shared/         실제로 여러 기능이 공유하는 기술 요소
+├── api/            컨트롤러 + 요청/응답 DTO
+│   ├── collection/
+│   ├── analysis/
+│   └── trend/
+├── application/    서비스 + 외부 연동
+│   ├── collection/     └ client/   외부 API 수집기
+│   ├── analysis/       └ ai/       Spring AI 호출
+│   └── trend/
+├── domain/         엔티티 + Repository + 도메인 규칙
+│   ├── collection/
+│   ├── analysis/
+│   └── trend/
+└── global/
+    ├── common/     ApiResponse
+    ├── error/      ErrorCode, BusinessException, GlobalExceptionHandler
+    ├── logging/    LoggingUtil, MdcLoggingFilter
+    └── config/
 ```
 
-각 기능 내부는 `api` → `application` → `domain` / `infrastructure`.
+import 방향은 `api → application → domain` 한 방향이다.
 경계 규칙은 [`docs/GROUND_RULES.md`](docs/GROUND_RULES.md) 5절 참조.
+
+## 응답 형식
+
+```json
+{ "success": true,  "data": { } }
+{ "success": false, "error": { "code": "COMMON_001", "message": "...", "detail": { } } }
+```
+
+에러 코드는 `global/error/ErrorCode`에만 정의한다.
+예상하지 못한 오류는 `error.detail.eventId`를 내려주며, 같은 값이 서버 로그에 남는다.
+상세는 [`docs/GROUND_RULES.md`](docs/GROUND_RULES.md) 5-1절 참조.

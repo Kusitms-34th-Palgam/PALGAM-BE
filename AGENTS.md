@@ -25,36 +25,69 @@ AI 개발 도구가 이 저장소에서 작업할 때 따르는 규칙이다.
 
 ### 패키지 경계
 
+최상위는 계층, 그 아래를 도메인으로 나눈다.
+
 ```
 com.palgam
-├── collection/     외부 자료 수집
-├── analysis/       해석, 그룹화, 점수 계산
-├── trend/          트렌드 조회
-└── shared/         실제로 여러 기능이 공유하는 것만
+├── api/            컨트롤러 + 요청/응답 DTO
+│   └── collection/ analysis/ trend/
+├── application/    서비스 + 외부 연동
+│   ├── collection/  └ client/   외부 API 수집기
+│   ├── analysis/    └ ai/       Spring AI 호출
+│   └── trend/
+├── domain/         엔티티 + Repository + 도메인 규칙
+│   └── collection/ analysis/ trend/
+└── global/         공통 설정, 응답 형식, 예외 처리
 ```
-
-각 기능 내부: `api` → `application` → `domain` / `infrastructure`
 
 | 계층 | 책임 | 넣지 않을 것 |
 |---|---|---|
-| `api` | HTTP 요청·응답, 입력 검증 | 수집 로직, 점수 계산 |
-| `application` | 유스케이스 실행, 트랜잭션 경계 | 소스별 응답 파싱 |
-| `domain` | 데이터의 의미, 상태 전이, 판단 규칙 | 외부 API DTO, AI 클라이언트 |
-| `infrastructure` | 외부 HTTP, AI, DB, 스케줄러 | 제품의 판단 기준 |
+| `api` | 컨트롤러, HTTP 요청·응답, 입력 검증 | 수집 로직, 점수 계산 |
+| `application` | 서비스, 유스케이스 실행, 트랜잭션 경계, 외부 연동 | 제품의 판단 규칙 |
+| `domain` | 엔티티, Repository, 상태 전이, 판단 규칙 | 외부 API DTO, AI 클라이언트 |
+| `global` | 공통 설정, 응답 형식, 예외 처리, 로깅 | 도메인 메서드 |
 
-- **수집은 분석 모델을 모른다.**
-- **분석은 수집기 내부 구현을 호출하지 않는다.** 저장된 문서를 명시적 조회 계약으로 읽는다.
-- **다른 기능의 `infrastructure`를 직접 쓰지 않는다.**
+- **import 방향은 `api → application → domain` 한 방향이다.** `domain`은 상위 계층을 모른다.
+- **`application/analysis`는 `application/collection/client`를 직접 호출하지 않는다.** 분석은 저장된 문서를 `domain/collection`의 Repository로 읽는다. 수집기를 직접 부르면 분석이 외부 API 장애에 물린다.
+- **`domain/analysis`는 `ChatClient`를 모른다.** 그래야 모델 호출 없이 테스트할 수 있다.
 - **외부 API 호출과 AI 호출을 하나의 DB 트랜잭션으로 묶지 않는다.**
+- 도메인 간 엔티티 참조는 현재 허용한다. 경계가 문제되면 조회 전용 인터페이스로 조인다.
 
 ### 하지 않을 것
 
 - `Service` 하나당 `ServiceImpl` 하나를 기계적으로 만들지 않는다. 구현이 여럿이거나 외부 의존성을 분리할 때만 인터페이스를 둔다.
-- 최상위에 `controller/`, `service/`, `repository/` 기술 계층 폴더를 만들지 않는다.
+- 계층 아래를 도메인으로 나눈다. `api/CollectionController.java`처럼 도메인 폴더 없이 평시화하지 않는다.
 - 필드 주입(`@Autowired` 필드)을 쓰지 않는다. 생성자 주입을 쓴다.
 - 엔티티를 API 응답으로 그대로 반환하지 않는다. DTO를 쓴다.
 - **`ddl-auto`를 `validate` 외의 값으로 바꾸지 않는다.** 스키마는 Flyway가 소유한다.
 - 되돌릴 수 없는 마이그레이션을 기존 파일 수정으로 처리하지 않는다. 새 버전 파일을 추가한다.
+
+### 응답과 오류 처리
+
+모든 응답은 `ApiResponse`를 쓴다.
+
+```json
+{ "success": true,  "data": { } }
+{ "success": false, "error": { "code": "COMMON_001", "message": "...", "detail": { } } }
+```
+
+- **새 에러는 `global/error/ErrorCode`에 `DOMAIN_NNN` 형식으로 추가한다.** 기존 코드 문자열을 재사용하거나 의미를 바꾸지 않는다. 클라이언트 계약이다.
+- 의도된 실패는 `BusinessException(ErrorCode, detail)`을 던진다.
+- 컨트롤러에 try-catch를 두지 않는다. 변환은 `GlobalExceptionHandler`가 한다.
+- `ResponseEntity.status(...)`로 상태 코드를 직접 조립하지 않는다. `ErrorCode`가 상태를 가진다.
+- **내부 예외 메시지를 응답에 그대로 싹지 않는다.** 예상하지 못한 예외는 `eventId`만 내려준다.
+
+### 로깅
+
+| 상황 | 수준 | 스택트레이스 |
+|---|---|---|
+| 의도된 실패 | WARN | 없음 |
+| 예상하지 못한 실패 | ERROR | 포함 |
+
+- `LoggingUtil.logBusinessError` / `logUnexpectedError`를 쓴다. 직접 포맷팅하지 않는다.
+- MDC 키(`traceId`, `eventId`, `clientIp`)는 `MdcLoggingFilter`가 관리한다. 임의로 `MDC.put`하지 않는다.
+- **인증정보·개인정보·요청 본문 전체를 로그에 찍지 않는다.**
+- **수집 소스 실패는 예외로 던지지 않는다.** 한 소스가 죽어도 전체 실행은 계속된다. 수집 상태로 기록한다.
 
 ### AI 호출 경계
 
@@ -67,8 +100,8 @@ com.palgam
 | 점수 공식 | 임베딩 생성 |
 | 유사도 임계값 판단 | |
 
-- Spring AI 호출은 `analysis/infrastructure/ai`에만 둔다.
-- `analysis/domain`은 `ChatClient`를 모른다. 그래야 실제 모델 호출 없이 테스트할 수 있다.
+- Spring AI 호출은 `application/analysis/ai`에만 둔다.
+- 외부 API 수집기는 `application/collection/client`에만 둔다.
 - 프롬프트는 `src/main/resources/prompts/analysis/`에 둔다. 자바 문자열에 하드코딩하지 않는다.
 
 ## 데이터와 외부 연동
