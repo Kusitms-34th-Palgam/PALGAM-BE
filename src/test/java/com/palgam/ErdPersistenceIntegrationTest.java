@@ -10,8 +10,8 @@ import com.palgam.domain.collection.Block;
 import com.palgam.domain.collection.RelationType;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
-import java.math.BigDecimal;
 import java.io.IOException;
+import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -78,7 +78,7 @@ class ErdPersistenceIntegrationTest {
     @Test
     @Transactional
     @DisplayName("Block을 JPA로 저장하면 JSONB 원형과 DB identity 및 auditing 시간이 보존된다")
-    void persistsBlockJsonAndAuditingFields() throws Exception {
+    void persistsBlockJsonAndAuditingFields() {
         JsonNode keywords = JsonNodeFactory.instance.arrayNode()
                 .add("automation")
                 .add("small-space");
