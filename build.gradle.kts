@@ -18,6 +18,8 @@ repositories {
 }
 
 dependencies {
+	// JSONB 영속 필드는 JsonNode를 직접 사용하므로 웹 starter 전이 의존성에 기대지 않는다.
+	implementation("com.fasterxml.jackson.core:jackson-databind")
 	implementation("org.springframework.boot:spring-boot-starter-actuator")
 	implementation("org.springframework.boot:spring-boot-starter-data-jpa")
 	implementation("org.springframework.boot:spring-boot-starter-flyway")
