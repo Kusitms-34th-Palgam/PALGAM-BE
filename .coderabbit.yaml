@@ -38,15 +38,15 @@ reviews:
     - path: 'src/main/java/com/palgam/application/**'
       instructions: |
         애플리케이션 계층을 검토할 때 다음을 확인해주세요:
-        - 트랜잭션 경계가 Python 서버 호출을 포함하지 않는지
-        - Python 서버 연동이 application 계층에만 위치하는지
-        - Python 서버의 URL, 인증, 요청·응답, 타임아웃, 실패 처리가 관련 Spec과 일치하는지
+        - 트랜잭션 경계가 외부 API 또는 AI 호출을 포함하지 않는지
+        - application/analysis가 application/collection/client를 직접 호출하지 않고 저장된 문서를 Repository로 읽는지
+        - 외부 API 호출은 application/collection/client, AI 호출은 application/analysis/ai 경계에만 있는지
 
     - path: 'src/main/java/com/palgam/domain/**'
       instructions: |
         도메인 계층을 검토할 때 다음을 확인해주세요:
         - api 또는 application 계층을 import하지 않는지
-        - Python 서버 DTO 또는 클라이언트에 의존하지 않는지
+        - domain/analysis가 ChatClient 등 AI 클라이언트에 의존하지 않는지
         - 엔티티의 상태 전이와 판단 규칙이 외부 연동 코드와 섞이지 않는지
 
     - path: 'src/main/java/com/palgam/global/**'
@@ -64,12 +64,18 @@ reviews:
         - 스키마 변경이 엔티티 매핑 및 데이터 무결성 제약과 일치하는지
         - ddl-auto를 validate 외 값으로 바꾸지 않는지
 
+    - path: 'src/main/resources/prompts/analysis/**'
+      instructions: |
+        분석 프롬프트를 검토할 때 다음을 확인해주세요:
+        - 프롬프트 변경이 코드 하드코딩이 아닌 이 디렉터리의 파일로 관리되는지
+        - 외부 수집 텍스트가 신뢰할 수 없는 데이터임을 전제로 지시로 해석되지 않도록 구성했는지
+
     - path: 'src/test/**'
       instructions: |
         테스트를 검토할 때 다음을 확인해주세요:
         - 변경한 동작 또는 버그 재현을 검증하는 테스트가 포함됐는지
-        - 필수 CI가 Python 수집·분석 서버, 외부 API, 유료 AI 호출 없이 통과하는지
-        - Python 서버 연동 코드는 계약 기반 테스트로 성공·실패 응답을 검증하는지
+        - 필수 CI가 실제 외부 API 또는 유료 AI 호출 없이 통과하는지
+        - 수집기 테스트가 fixture를 사용해 파싱, 페이지네이션, 호출 제한, 부분 실패를 검증하는지
 
   instructions: |
     이 레포지토리의 AGENTS.md, docs/GROUND_RULES.md, CONTRIBUTING.md를 우선 기준으로 검토해주세요.
@@ -80,9 +86,9 @@ reviews:
     - Service와 ServiceImpl을 구현 하나마다 기계적으로 쌍으로 만들지 않습니다.
 
     [외부 연동과 데이터]
-    - 수집과 분석 실행, 외부 API 및 AI 호출은 Python 서버의 책임입니다. Java 애플리케이션에 수집기, AI 클라이언트, 프롬프트를 추가하면 지적합니다.
-    - Python 서버 연동 계약(URL, 인증, 요청·응답, 타임아웃, 실패 처리)은 관련 Spec에 정의되어야 합니다.
+    - 수집 소스 하나의 실패가 전체 수집 실행을 중단시키면 안 됩니다. 실패는 예외 전파 대신 수집 상태로 기록해야 합니다.
     - 인증정보는 코드, 설정 파일, 로그, 오류 응답에 포함되면 안 됩니다.
+    - URL 정규화·날짜 변환·점수 공식은 규칙 기반으로 처리하며 AI에 맡기지 않습니다.
 
     [리뷰 방식]
     - 재현 가능한 결함, 데이터 손실·보안·API 계약 위반, 테스트 부재를 우선 지적합니다.

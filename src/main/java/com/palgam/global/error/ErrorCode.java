@@ -6,8 +6,9 @@ import org.springframework.http.HttpStatus;
  * 에러 코드는 {@code DOMAIN_NNN} 형식으로 고정한다.
  * 한번 부여한 코드 문자열은 클라이언트 계약이므로 재사용하거나 의미를 바꾸지 않는다.
  *
- * <p>Python 수집·분석 서버의 실패 처리는 서버 간 연동 계약에 따라 처리한다.
- * (docs/GROUND_RULES.md 5-1절)
+ * <p>수집 소스의 실패는 여기서 예외로 던지지 않는다.
+ * 한 소스의 실패가 전체 수집 실행을 중단시키면 안 되므로 수집 상태로 기록한다.
+ * (docs/GROUND_RULES.md 3절)
  */
 public enum ErrorCode {
 
