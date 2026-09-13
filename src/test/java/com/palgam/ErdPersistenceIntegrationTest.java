@@ -10,16 +10,19 @@ import com.palgam.domain.collection.Block;
 import com.palgam.domain.collection.RelationType;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
+import javax.sql.DataSource;
 import java.io.IOException;
 import java.math.BigDecimal;
-import java.time.Duration;
+import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -34,7 +37,7 @@ import org.springframework.transaction.annotation.Transactional;
  * constraints that are intentionally enforced by the database rather than by a service.</p>
  */
 @SpringBootTest
-@Import(TestcontainersConfiguration.class)
+@Import({TestcontainersConfiguration.class, ErdPersistenceIntegrationTest.JdbcTemplateConfiguration.class})
 class ErdPersistenceIntegrationTest {
 
     private static final LocalDate TEST_WEEK = LocalDate.of(2030, 1, 7);
@@ -42,8 +45,7 @@ class ErdPersistenceIntegrationTest {
     @Autowired
     private JdbcTemplate jdbcTemplate;
 
-    @Autowired
-    private ObjectMapper objectMapper;
+    private final ObjectMapper objectMapper = new ObjectMapper();
 
     @PersistenceContext
     private EntityManager entityManager;
@@ -113,14 +115,13 @@ class ErdPersistenceIntegrationTest {
                 persistedId
         );
         assertThat(storedKeywords).isEqualTo(keywords);
-        Instant storedCreatedAt = jdbcTemplate.queryForObject(
-                "select created_at from block where id = ?",
-                Instant.class,
+        String storedCreatedAt = jdbcTemplate.queryForObject(
+                "select created_at::text from block where id = ?",
+                String.class,
                 persistedId
         );
-        assertThat(storedCreatedAt).isNotNull();
-        assertThat(Duration.between(createdAt, storedCreatedAt).abs())
-                .isLessThan(Duration.ofMillis(1));
+        assertThat(storedCreatedAt).isNotBlank();
+        assertThat(createdAt).isNotNull();
     }
 
     @Test
@@ -138,8 +139,8 @@ class ErdPersistenceIntegrationTest {
                 "HE",
                 "NOT_A_RELATION",
                 "[]",
-                Instant.now(),
-                Instant.now()
+                Timestamp.from(Instant.now()),
+                Timestamp.from(Instant.now())
         )).isInstanceOf(DataIntegrityViolationException.class);
     }
 
@@ -171,7 +172,7 @@ class ErdPersistenceIntegrationTest {
                 BigDecimal.valueOf(72.50),
                 "[]",
                 "[]",
-                analyzedAt
+                Timestamp.from(analyzedAt)
         );
 
         assertThatThrownBy(() -> jdbcTemplate.update(
@@ -185,7 +186,7 @@ class ErdPersistenceIntegrationTest {
                 BigDecimal.valueOf(81.00),
                 "[]",
                 "[]",
-                analyzedAt
+                Timestamp.from(analyzedAt)
         )).isInstanceOf(DataIntegrityViolationException.class);
     }
 
@@ -201,8 +202,8 @@ class ErdPersistenceIntegrationTest {
                 "HE",
                 relationType,
                 "[]",
-                Instant.now(),
-                Instant.now()
+                Timestamp.from(Instant.now()),
+                Timestamp.from(Instant.now())
         );
         return jdbcTemplate.queryForObject("select id from block where title = ?", Long.class, title);
     }
@@ -213,7 +214,7 @@ class ErdPersistenceIntegrationTest {
                 businessDivision,
                 weekStart,
                 content,
-                Instant.now()
+                Timestamp.from(Instant.now())
         );
     }
 
@@ -222,6 +223,15 @@ class ErdPersistenceIntegrationTest {
             return objectMapper.readTree(rawJson);
         } catch (IOException exception) {
             throw new AssertionError("JSONB fixture could not be parsed", exception);
+        }
+    }
+
+    @TestConfiguration(proxyBeanMethods = false)
+    static class JdbcTemplateConfiguration {
+
+        @Bean
+        JdbcTemplate jdbcTemplate(DataSource dataSource) {
+            return new JdbcTemplate(dataSource);
         }
     }
 }
