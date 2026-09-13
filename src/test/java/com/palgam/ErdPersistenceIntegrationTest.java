@@ -24,6 +24,7 @@ import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
+import org.springframework.dao.DataAccessException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.annotation.Transactional;
@@ -142,6 +143,25 @@ class ErdPersistenceIntegrationTest {
                 Timestamp.from(Instant.now()),
                 Timestamp.from(Instant.now())
         )).isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    @Test
+    @Transactional
+    @DisplayName("Block은 명시적 ID 삽입을 거부하고 DB identity로만 발급한다")
+    void rejectsExplicitBlockId() {
+        assertThatThrownBy(() -> jdbcTemplate.update(
+                """
+                insert into block
+                    (id, title, business_division, keywords, created_at, updated_at)
+                values (?, ?, ?, cast(? as jsonb), ?, ?)
+                """,
+                1L,
+                "explicit identity",
+                "HE",
+                "[]",
+                Timestamp.from(Instant.now()),
+                Timestamp.from(Instant.now())
+        )).isInstanceOf(DataAccessException.class);
     }
 
     @Test
