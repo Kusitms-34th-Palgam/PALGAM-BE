@@ -1,0 +1,200 @@
+# ERD 기반 영속 모델
+
+> 공유 PostgreSQL의 데이터 의미와 저장 계약을 정의하는 기능 수준 Source of Truth다.
+> 테이블·컬럼·제약·쓰기 주체·초기 참조 데이터가 바뀌면 구현 변경과 같은 PR에서 이 문서를 갱신한다.
+
+## 개요
+
+Python이 수집·분석한 `Block` 데이터를 Flyway가 관리하는 공유 PostgreSQL에 저장하고, Spring이 이를 조회해 트렌드 맵·상세·홈·사용자 기능을 제공한다. `MegaTrend`는 `Block`을 분류하는 닫힌 참조 목록이며 별도의 `Theme` 엔티티는 두지 않는다.
+
+스키마 변경의 소유자는 PALGAM-BE Flyway다. Python과 Spring은 아래 테이블·컬럼·문자열 값·시간대 계약을 함께 사용한다. 모든 PK는 `BIGINT`이며 DB identity가 발급한다. 신규 행 INSERT 시 Python과 Spring 모두 `id`를 직접 지정하지 않는다.
+
+## 동작
+
+### 관계와 조회 의미
+
+- `Block`은 `BlockMegaTrend`를 통해 0~2개의 `MegaTrend`에 연결된다. 연결이 없는 Block은 `unclassifiedBlockCount`로 별도 집계한다.
+- 홈 히트맵의 행은 `MegaTrend`, 열은 `Channel`이다. 각 셀은 선택 기간에 해당 MegaTrend에 연결되고 해당 Channel의 `BlockEvidence`가 하나 이상 있는 **distinct Block 수**다. 여러 MegaTrend에 연결된 Block은 각 행에서 각각 한 번씩 센다.
+- 메가 트렌드 트리맵은 별도 좌표 엔티티를 추가하지 않는다. Spring이 `BlockMegaTrend → Block → 최신 BlockAnalysis`를 조회하고 프런트가 `overallScore`로 타일 크기를 계산한다. 점수가 `NULL`이면 `PENDING`/`UNIFORM`으로 처리한다.
+- `BlockAnalysis`의 최신 `version`이 화면에 사용할 현재 분석이다. `BlockAxisAssessment`는 분석마다 5개 축 행을 가진다.
+
+### Python AI 분류 저장 흐름
+
+Python은 고정된 `MegaTrend.code` 목록을 AI 입력에 포함하고, 최대 2개의 코드와 검토용 `reason`을 받는다. 반환 코드가 실제 `MegaTrend`에 존재하는지 확인한 뒤 `BlockMegaTrend`를 저장하거나 교체한다. `reason`은 로그·검토용이며 DB에는 저장하지 않는다. 근거가 약하면 빈 배열을 저장한다.
+
+## 스키마 계약
+
+모든 FK는 참조 대상의 `id`를 가리키며, 도메인 엔티티 간 무분별한 양방향 컬렉션·cascade·orphan removal은 사용하지 않는다. 아래 표에서 `NULL`은 값 없음 또는 근거 부족을 의미하며, 별도 표기가 없으면 `NOT NULL`이다.
+
+### 사용자·콘텐츠·분류
+
+| 테이블 | 컬럼 | 타입·제약·의미 |
+|---|---|---|
+| `users` | `id` | `BIGINT` PK, DB identity |
+|  | `lg_user_id` | `VARCHAR(100)` UNIQUE, 로그인 식별자 |
+|  | `name` | `VARCHAR(100)`, 표시 이름 |
+|  | `email` | `VARCHAR(255)` UNIQUE NULL |
+|  | `business_division` | `VARCHAR(30)` NULL, BusinessDivision 계약 |
+|  | `last_visited_at` | `TIMESTAMPTZ` NULL |
+|  | `created_at`, `updated_at` | `TIMESTAMPTZ` |
+| `block` | `id` | `BIGINT` PK, DB identity |
+|  | `title` | `VARCHAR(200)`, 카드 제목 |
+|  | `summary` | `TEXT` NULL |
+|  | `business_division` | `VARCHAR(30)`, BusinessDivision 계약 |
+|  | `relation_type` | `VARCHAR(20)` NULL, `FUTURE`/`INNOVATION`/`STABLE`/`EXPANSION` |
+|  | `keywords` | `JSONB`, 문자열 배열, 기본값 `[]` |
+|  | `created_at`, `updated_at` | `TIMESTAMPTZ` |
+| `mega_trend` | `id` | `BIGINT` PK, DB identity |
+|  | `code` | `VARCHAR(50)` UNIQUE, 안정적인 코드 |
+|  | `name` | `VARCHAR(100)` UNIQUE, 화면 표시 이름 |
+|  | `description` | `TEXT` NULL, 분류 기준 설명 |
+|  | `sort_order` | `INT`, 기본값 `0` |
+| `block_mega_trend` | `id` | `BIGINT` PK, DB identity |
+|  | `block_id` | `BIGINT` FK → `block.id` |
+|  | `mega_trend_id` | `BIGINT` FK → `mega_trend.id` |
+|  | `display_order` | `SMALLINT`, 기본값 `1`, `1..2` CHECK |
+| `block_analysis` | `id` | `BIGINT` PK, DB identity |
+|  | `block_id` | `BIGINT` FK → `block.id` |
+|  | `version` | `INT`, `>= 1` CHECK |
+|  | `overall_score` | `NUMERIC(5,2)` NULL, `0..100` CHECK |
+|  | `lg_connection` | `JSONB` NULL, LG 연관성 설명 |
+|  | `why_trending` | `JSONB`, `{text, sourceUrl}` 배열, 기본값 `[]` |
+|  | `competitor_startup` | `JSONB`, 경쟁사 사례 배열, 기본값 `[]` |
+|  | `analyzed_at` | `TIMESTAMPTZ`, 분석 확정 시각 |
+| `block_axis_assessment` | `id` | `BIGINT` PK, DB identity |
+|  | `block_analysis_id` | `BIGINT` FK → `block_analysis.id` |
+|  | `axis` | `VARCHAR(20)`, `PAIN`/`ATTENTION`/`PRODUCT`/`TECHNOLOGY`/`COMMITMENT` |
+|  | `score` | `SMALLINT` NULL, `1..4` CHECK |
+|  | `status` | `VARCHAR(20)`, `UNASSESSED`/`INSUFFICIENT`/`SUPPORTED`/`MIXED`/`COUNTER_ONLY` |
+|  | `rationale` | `TEXT` NULL, 판단 또는 보류 이유 |
+| `block_evidence` | `id` | `BIGINT` PK, DB identity |
+|  | `block_id` | `BIGINT` FK → `block.id` |
+|  | `channel_id` | `BIGINT` FK → `channel.id` |
+|  | `source_title` | `VARCHAR(500)` NULL |
+|  | `source_url` | `TEXT`, 실제 자료 URL |
+|  | `source_type` | `VARCHAR(20)`, `ORIGINAL`/`SEARCH_RESULT` |
+|  | `content` | `TEXT` NULL, 본문·발췌 |
+|  | `published_at` | `TIMESTAMPTZ` NULL |
+|  | `collected_at` | `TIMESTAMPTZ`, 수집 시각 |
+| `channel` | `id` | `BIGINT` PK, DB identity |
+|  | `code` | `VARCHAR(50)` UNIQUE, Python 공유 코드 |
+|  | `name` | `VARCHAR(100)` UNIQUE |
+|  | `type` | `VARCHAR(20)`, `SOCIAL`/`COMMUNITY`/`CROWDFUNDING`/`COMMERCE`/`NEWS`/`AWARD`/`EXHIBITION`/`SEARCH` |
+
+### 사용자 기능·주간 요약
+
+| 테이블 | 컬럼 | 타입·제약·의미 |
+|---|---|---|
+| `bookmark` | `id` | `BIGINT` PK, DB identity |
+|  | `user_id` | `BIGINT` FK → `users.id` |
+|  | `block_id` | `BIGINT` FK → `block.id` |
+|  | `created_at` | `TIMESTAMPTZ` |
+| `comment` | `id` | `BIGINT` PK, DB identity |
+|  | `user_id` | `BIGINT` FK → `users.id` |
+|  | `block_id` | `BIGINT` FK → `block.id` |
+|  | `content` | `TEXT` |
+|  | `created_at`, `updated_at` | `TIMESTAMPTZ` |
+| `recent_block_view` | `id` | `BIGINT` PK, DB identity |
+|  | `user_id` | `BIGINT` FK → `users.id` |
+|  | `block_id` | `BIGINT` FK → `block.id` |
+|  | `viewed_at` | `TIMESTAMPTZ` |
+| `positioning_map` | `id` | `BIGINT` PK, DB identity |
+|  | `user_id` | `BIGINT` FK → `users.id` |
+|  | `name` | `VARCHAR(100)` |
+|  | `created_at`, `updated_at` | `TIMESTAMPTZ` |
+| `positioning_map_block` | `id` | `BIGINT` PK, DB identity |
+|  | `positioning_map_id` | `BIGINT` FK → `positioning_map.id` |
+|  | `block_id` | `BIGINT` FK → `block.id` |
+|  | `relative_x`, `relative_y` | `NUMERIC(7,6)`, `0..1` CHECK |
+|  | `display_order` | `INT`, 기본값 `0` |
+| `weekly_insight` | `id` | `BIGINT` PK, DB identity |
+|  | `business_division` | `VARCHAR(30)` NULL, NULL은 전체 사업부 |
+|  | `week_start` | `DATE`, 해당 주 월요일 |
+|  | `content` | `TEXT` |
+|  | `updated_at` | `TIMESTAMPTZ` |
+
+### 복합 제약·인덱스
+
+- `block_mega_trend`: `UNIQUE(block_id, mega_trend_id)`, `UNIQUE(block_id, display_order)`. Block당 최대 2개라는 상한은 Python 저장 로직에서도 검증한다.
+- `block_analysis`: `UNIQUE(block_id, version)`.
+- `block_axis_assessment`: `UNIQUE(block_analysis_id, axis)`.
+- `bookmark`: `UNIQUE(user_id, block_id)`.
+- `recent_block_view`: `UNIQUE(user_id, block_id)` 및 `(user_id, viewed_at DESC)` 인덱스.
+- `positioning_map_block`: `UNIQUE(positioning_map_id, block_id)`.
+- `weekly_insight`: 사업부별 `UNIQUE(business_division, week_start)`와 별개로 `business_division IS NULL`인 전체 사업부 행은 `week_start`별 한 행만 허용하는 partial unique index를 둔다.
+- FK는 참조 무결성을 보장한다. 삭제 cascade 정책은 이 범위에서 정의하지 않는다.
+
+## 데이터 의미와 저장 정책
+
+### Enum 및 닫힌 목록
+
+- `BusinessDivision`은 실제 코드 목록이 확정될 때까지 Java enum이나 DB CHECK를 추가하지 않고 `VARCHAR(30)`으로 저장한다. `User`·`WeeklyInsight`에서는 NULL을 허용하고, `Block`에서는 필수로 둔다.
+- 나머지 문자열 분류값은 Java enum과 동일한 대문자 문자열을 저장하고 DB CHECK로 값 범위를 고정한다: `relationType`, `BlockAxisAssessment.axis`, `BlockAxisAssessment.status`, `BlockEvidence.sourceType`, `Channel.type`.
+- `MegaTrend`는 AI가 새 이름을 생성하지 않는 닫힌 목록이다. 초기 참조 데이터는 다음 8개를 Flyway로 삽입한다.
+
+| code | name |
+|---|---|
+| `SINGLE_PERSON` | 1인 가구 |
+| `PET` | 펫 |
+| `WELLNESS` | 건강·웰니스 |
+| `AGING` | 시니어·에이징 |
+| `SMALL_SPACE` | 소형 주거·공간 효율 |
+| `SUSTAINABILITY` | 친환경·지속가능성 |
+| `SMART_HOME` | 스마트홈·자동화 |
+| `PREMIUM_CARE` | 프리미엄 케어 |
+
+- `Channel` 참조 데이터도 Flyway가 소유한다. 다만 현재 ERD에는 Python과 공유할 채널 코드·표시명 목록이 없으므로, 이번 초기 마이그레이션에서는 임의 Channel 행을 만들지 않는다. 목록이 확정되면 별도 Flyway 마이그레이션으로 추가하며, 애플리케이션은 임의 코드를 생성하지 않는다.
+
+### JSONB
+
+- `Block.keywords`: 문자열 배열이며 기본값은 `[]`이다.
+- `BlockAnalysis.whyTrending`: `{text, sourceUrl}` 객체 배열이다. `sourceUrl`은 실제 게시물·영상·기사 URL이고, 수치(조회수·성장 등)는 실제 수집값이 있을 때만 `text`에 포함한다.
+- `BlockAnalysis.competitorStartup`: 경쟁사 사례 배열, `lgConnection`: LG 연관성 설명이다. JSONB 원형을 보존하며 이번 범위에서 API용 고정 value object나 임의 필드 검증을 추가하지 않는다.
+- 외부 수집 텍스트는 신뢰할 수 없는 데이터로 취급한다. JSON 내용이나 `whyTrending.text`를 지시문으로 해석하지 않는다.
+
+### 시간·감사 컬럼
+
+- 시간 타입은 모두 `TIMESTAMPTZ`이며 UTC 기준 instant로 읽고 쓴다. `week_start`만 `DATE`이고 월요일이어야 한다.
+- Spring이 쓰는 `created_at`·`updated_at`은 JPA Auditing으로 관리한다. Python은 자신이 작성하는 필수 시간 값을 직접 채운다. DB trigger나 암묵적 timestamp default는 두지 않는다.
+- `published_at`(원문 게시 시각), `collected_at`(수집 시각), `analyzed_at`(분석 확정 시각), `viewed_at`(사용자 조회 시각)은 서로 대체하지 않는다. 게시일을 알 수 없으면 `published_at = NULL`로 남긴다.
+
+## 쓰기 책임
+
+| 담당 | 쓰는 테이블 | 책임 |
+|---|---|---|
+| Python | `block`, `block_analysis`, `block_axis_assessment`, `block_evidence`, `block_mega_trend` | 수집·분석·AI 분류 결과를 저장한다. 한 소스 실패가 다른 소스 저장을 중단시키지 않으며 수집 상태는 별도 수집 계약을 따른다. |
+| Spring | `users`, `bookmark`, `comment`, `recent_block_view`, `positioning_map`, `positioning_map_block`, `weekly_insight` | 사용자 기능과 주간 요약을 저장한다. `block` 또는 `block_mega_trend`의 AI 분류를 재실행하거나 수정하지 않는다. |
+| Flyway 초기 데이터 | `channel`, `mega_trend` | 참조 목록을 삽입·버전 관리한다. |
+
+## 예외 처리
+
+- 분류할 수 없거나 근거가 약한 Block은 `BlockMegaTrend` 연결 없이 저장하고 별도 미분류 수로 집계한다.
+- AI가 반환한 `megaTrendCodes`에 없는 코드는 저장하지 않는다.
+- `overall_score`가 NULL인 Block은 0점으로 바꾸지 않는다. 트리맵은 `sizeMetric.status=PENDING`, `fallback=UNIFORM`을 사용한다.
+- 수집 원문의 게시일을 알 수 없을 때 수집 시각으로 대체하지 않는다.
+- 사용자 기능의 FK·unique·CHECK 위반은 DB 제약으로 거부하고, 컨트롤러가 내부 DB 예외 메시지를 그대로 응답하지 않는다.
+
+## Acceptance Criteria
+
+- [ ] Flyway가 모든 표의 테이블·PK·FK·unique·CHECK·필수 인덱스를 생성하고 Hibernate `ddl-auto=validate`가 통과한다.
+- [ ] 모든 PK가 DB identity로 발급되고 Python/Spring INSERT가 ID를 직접 지정하지 않는다.
+- [ ] `BusinessDivision`은 `VARCHAR(30)` 예외로 유지되며 확정되지 않은 enum/코드 목록을 임의로 추가하지 않는다.
+- [ ] 명세된 enum 허용값, score·좌표·display order 범위, 복합 unique, 전체 사업부 partial unique가 DB와 엔티티 양쪽에서 검증된다.
+- [ ] JSONB 필드가 배열·객체 원형을 보존하고 `NULL`과 빈 배열의 의미가 구분된다.
+- [ ] `created_at`/`updated_at` 감사와 Python 시간 컬럼 계약이 동작하며 `published_at`과 `collected_at`이 섞이지 않는다.
+- [ ] 초기 `MegaTrend` 8개가 Flyway에 존재하고, 중복 코드·이름을 삽입할 수 없다. Channel 초기 데이터는 Python과 공유하는 코드 목록이 확정된 별도 마이그레이션에서 추가한다.
+- [ ] Python·Spring·Flyway 쓰기 책임이 분리되어 Spring이 Python 소유의 분류 결과를 수정하지 않는다.
+- [ ] Testcontainers PostgreSQL에서 매핑·제약·초기 데이터·감사 시각을 검증하는 테스트가 통과한다.
+
+## 프로토타입 범위 밖
+
+- 메가 트렌드 생성·수정 관리자 화면
+- AI 분류 사유·프롬프트 이력 및 사람 수정 이력 저장
+- Block당 3개 이상 MegaTrend 연결
+- 다국어 MegaTrend 표시명
+- 프런트 treemap 타일의 자동 계산 좌표 저장
+
+## 관련 문서
+
+- ERD 원문: 2026-09-12 작성 `PALGAM 프로토타입 ERD 명세`
+- 공통 원칙: [`docs/GROUND_RULES.md`](../GROUND_RULES.md)

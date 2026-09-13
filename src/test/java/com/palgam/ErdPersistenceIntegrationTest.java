@@ -1,0 +1,227 @@
+package com.palgam;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.JsonNodeFactory;
+import com.palgam.domain.collection.Block;
+import com.palgam.domain.collection.RelationType;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.PersistenceContext;
+import java.math.BigDecimal;
+import java.io.IOException;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.List;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.annotation.Import;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.annotation.Transactional;
+
+/**
+ * Shared PostgreSQL contract tests for the ERD migration and JPA mapping.
+ *
+ * <p>The application context in this class runs Flyway first and starts Hibernate with
+ * {@code ddl-auto=validate}; therefore a migration/entity drift fails before any test body
+ * executes.  The remaining tests exercise a representative Spring-owned entity and the
+ * constraints that are intentionally enforced by the database rather than by a service.</p>
+ */
+@SpringBootTest
+@Import(TestcontainersConfiguration.class)
+class ErdPersistenceIntegrationTest {
+
+    private static final LocalDate TEST_WEEK = LocalDate.of(2030, 1, 7);
+
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
+
+    @Autowired
+    private ObjectMapper objectMapper;
+
+    @PersistenceContext
+    private EntityManager entityManager;
+
+    @Test
+    @DisplayName("Flyway 기준 스키마와 Hibernate validate가 함께 기동되고 MegaTrend 초기 데이터가 존재한다")
+    void flywaySchemaAndReferenceDataAreAvailable() {
+        assertThat(jdbcTemplate.queryForObject(
+                "select count(*) from information_schema.tables where table_schema = 'public' and table_name = 'block'",
+                Integer.class
+        )).isEqualTo(1);
+
+        assertThat(jdbcTemplate.queryForObject("select count(*) from mega_trend", Integer.class))
+                .isEqualTo(8);
+
+        List<String> codes = jdbcTemplate.queryForList(
+                "select code from mega_trend order by sort_order",
+                String.class
+        );
+        assertThat(codes).containsExactly(
+                "SINGLE_PERSON",
+                "PET",
+                "WELLNESS",
+                "AGING",
+                "SMALL_SPACE",
+                "SUSTAINABILITY",
+                "SMART_HOME",
+                "PREMIUM_CARE"
+        );
+    }
+
+    @Test
+    @Transactional
+    @DisplayName("Block을 JPA로 저장하면 JSONB 원형과 DB identity 및 auditing 시간이 보존된다")
+    void persistsBlockJsonAndAuditingFields() throws Exception {
+        JsonNode keywords = JsonNodeFactory.instance.arrayNode()
+                .add("automation")
+                .add("small-space");
+        Block block = new Block(
+                "JPA persistence contract",
+                "representative block",
+                "HE",
+                RelationType.INNOVATION,
+                keywords
+        );
+
+        entityManager.persist(block);
+        entityManager.flush();
+
+        assertThat(block.getId()).isPositive();
+        assertThat(block.getCreatedAt()).isNotNull();
+        assertThat(block.getUpdatedAt()).isNotNull();
+        assertThat(block.getUpdatedAt()).isAfterOrEqualTo(block.getCreatedAt());
+
+        Long persistedId = block.getId();
+        Instant createdAt = block.getCreatedAt();
+        entityManager.clear();
+
+        Block reloaded = entityManager.find(Block.class, persistedId);
+        assertThat(reloaded).isNotNull();
+        assertThat(reloaded.getKeywords()).isEqualTo(keywords);
+        assertThat(reloaded.getRelationType()).isEqualTo(RelationType.INNOVATION);
+
+        JsonNode storedKeywords = jdbcTemplate.queryForObject(
+                "select keywords from block where id = ?",
+                (resultSet, rowNum) -> readJson(resultSet.getString("keywords")),
+                persistedId
+        );
+        assertThat(storedKeywords).isEqualTo(keywords);
+        Instant storedCreatedAt = jdbcTemplate.queryForObject(
+                "select created_at from block where id = ?",
+                Instant.class,
+                persistedId
+        );
+        assertThat(storedCreatedAt).isNotNull();
+        assertThat(Duration.between(createdAt, storedCreatedAt).abs())
+                .isLessThan(Duration.ofMillis(1));
+    }
+
+    @Test
+    @Transactional
+    @DisplayName("Block의 허용되지 않은 relation_type은 DB CHECK 제약으로 거부된다")
+    void rejectsUnknownBlockRelationType() {
+        assertThatThrownBy(() -> jdbcTemplate.update(
+                """
+                insert into block
+                    (title, summary, business_division, relation_type, keywords, created_at, updated_at)
+                values (?, ?, ?, ?, cast(? as jsonb), ?, ?)
+                """,
+                "invalid relation type",
+                "constraint test",
+                "HE",
+                "NOT_A_RELATION",
+                "[]",
+                Instant.now(),
+                Instant.now()
+        )).isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    @Test
+    @Transactional
+    @DisplayName("전체 사업부 WeeklyInsight는 같은 주에 한 행만 저장할 수 있다")
+    void enforcesOneAllDivisionInsightPerWeek() {
+        insertWeeklyInsight(null, TEST_WEEK, "first");
+
+        assertThatThrownBy(() -> insertWeeklyInsight(null, TEST_WEEK, "duplicate"))
+                .isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    @Test
+    @Transactional
+    @DisplayName("BlockAnalysis의 버전 복합 유일 제약은 같은 Block의 중복 버전을 거부한다")
+    void enforcesAnalysisVersionUniqueness() {
+        long blockId = insertBlock("analysis uniqueness", null);
+        Instant analyzedAt = Instant.now();
+
+        jdbcTemplate.update(
+                """
+                insert into block_analysis
+                    (block_id, version, overall_score, why_trending, competitor_startup, analyzed_at)
+                values (?, ?, ?, cast(? as jsonb), cast(? as jsonb), ?)
+                """,
+                blockId,
+                1,
+                BigDecimal.valueOf(72.50),
+                "[]",
+                "[]",
+                analyzedAt
+        );
+
+        assertThatThrownBy(() -> jdbcTemplate.update(
+                """
+                insert into block_analysis
+                    (block_id, version, overall_score, why_trending, competitor_startup, analyzed_at)
+                values (?, ?, ?, cast(? as jsonb), cast(? as jsonb), ?)
+                """,
+                blockId,
+                1,
+                BigDecimal.valueOf(81.00),
+                "[]",
+                "[]",
+                analyzedAt
+        )).isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    private long insertBlock(String title, String relationType) {
+        jdbcTemplate.update(
+                """
+                insert into block
+                    (title, summary, business_division, relation_type, keywords, created_at, updated_at)
+                values (?, ?, ?, ?, cast(? as jsonb), ?, ?)
+                """,
+                title,
+                "constraint fixture",
+                "HE",
+                relationType,
+                "[]",
+                Instant.now(),
+                Instant.now()
+        );
+        return jdbcTemplate.queryForObject("select id from block where title = ?", Long.class, title);
+    }
+
+    private void insertWeeklyInsight(String businessDivision, LocalDate weekStart, String content) {
+        jdbcTemplate.update(
+                "insert into weekly_insight (business_division, week_start, content, updated_at) values (?, ?, ?, ?)",
+                businessDivision,
+                weekStart,
+                content,
+                Instant.now()
+        );
+    }
+
+    private JsonNode readJson(String rawJson) {
+        try {
+            return objectMapper.readTree(rawJson);
+        } catch (IOException exception) {
+            throw new AssertionError("JSONB fixture could not be parsed", exception);
+        }
+    }
+}
