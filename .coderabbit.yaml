@@ -1,0 +1,112 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+
+language: ko-KR
+
+reviews:
+  # 첫 도입에서는 재현 가능하거나 계약·데이터 무결성에 영향을 주는 문제에 집중한다.
+  profile: chill
+  request_changes_workflow: false
+  high_level_summary: true
+  poem: false
+  review_status: true
+  collapse_walkthrough: true
+  sequence_diagrams: false
+  changed_files_summary: true
+
+  auto_review:
+    enabled: true
+    drafts: false
+    auto_incremental_review: true
+    auto_pause_after_reviewed_commits: 0
+    base_branches:
+      - dev
+
+  path_filters:
+    - '!**/.gradle/**'
+    - '!**/build/**'
+    - '!**/.idea/**'
+    - '!**/*.iml'
+    - '!**/gradle/wrapper/gradle-wrapper.jar'
+
+  path_instructions:
+    - path: 'src/main/java/com/palgam/api/**'
+      instructions: |
+        API 계층을 검토할 때 다음을 확인해주세요:
+        - 컨트롤러는 HTTP 요청·응답과 입력 검증만 담당하고, 수집·점수 계산 같은 비즈니스 로직을 포함하지 않는지
+        - 엔티티를 응답으로 직접 반환하지 않고 DTO와 ApiResponse를 사용하는지
+        - 컨트롤러가 try-catch 또는 ResponseEntity.status(...)로 오류 응답을 직접 만들지 않는지
+
+    - path: 'src/main/java/com/palgam/application/**'
+      instructions: |
+        애플리케이션 계층을 검토할 때 다음을 확인해주세요:
+        - 트랜잭션 경계가 외부 API 또는 AI 호출을 포함하지 않는지
+        - application/analysis가 application/collection/client를 직접 호출하지 않고 저장된 문서를 Repository로 읽는지
+        - 외부 API 호출은 application/collection/client, AI 호출은 application/analysis/ai 경계에만 있는지
+
+    - path: 'src/main/java/com/palgam/domain/**'
+      instructions: |
+        도메인 계층을 검토할 때 다음을 확인해주세요:
+        - api 또는 application 계층을 import하지 않는지
+        - domain/analysis가 ChatClient 등 AI 클라이언트에 의존하지 않는지
+        - 엔티티의 상태 전이와 판단 규칙이 외부 연동 코드와 섞이지 않는지
+
+    - path: 'src/main/java/com/palgam/global/**'
+      instructions: |
+        공통 계층을 검토할 때 다음을 확인해주세요:
+        - 의도된 실패는 BusinessException과 ErrorCode를 통해 처리하는지
+        - 새 ErrorCode가 DOMAIN_NNN 형식이며 기존 코드의 의미를 재사용·변경하지 않는지
+        - 내부 예외 메시지, 인증정보, 개인정보를 응답 또는 로그에 노출하지 않는지
+        - LoggingUtil과 MdcLoggingFilter의 책임을 우회해 직접 MDC를 조작하지 않는지
+
+    - path: 'src/main/resources/db/migration/**'
+      instructions: |
+        Flyway 마이그레이션을 검토할 때 다음을 확인해주세요:
+        - 이미 병합된 마이그레이션을 수정하지 않고 새 버전 파일을 추가하는지
+        - 스키마 변경이 엔티티 매핑 및 데이터 무결성 제약과 일치하는지
+        - ddl-auto를 validate 외 값으로 바꾸지 않는지
+
+    - path: 'src/main/resources/prompts/analysis/**'
+      instructions: |
+        분석 프롬프트를 검토할 때 다음을 확인해주세요:
+        - 프롬프트 변경이 코드 하드코딩이 아닌 이 디렉터리의 파일로 관리되는지
+        - 외부 수집 텍스트가 신뢰할 수 없는 데이터임을 전제로 지시로 해석되지 않도록 구성했는지
+
+    - path: 'src/test/**'
+      instructions: |
+        테스트를 검토할 때 다음을 확인해주세요:
+        - 변경한 동작 또는 버그 재현을 검증하는 테스트가 포함됐는지
+        - 필수 CI가 실제 외부 API 또는 유료 AI 호출 없이 통과하는지
+        - 수집기 테스트가 fixture를 사용해 파싱, 페이지네이션, 호출 제한, 부분 실패를 검증하는지
+
+  instructions: |
+    이 레포지토리의 AGENTS.md, docs/GROUND_RULES.md, CONTRIBUTING.md를 우선 기준으로 검토해주세요.
+
+    [아키텍처]
+    - import 방향은 api → application → domain 단방향입니다. domain은 상위 계층을 알면 안 됩니다.
+    - 생성자 주입을 사용하며 필드 주입은 허용하지 않습니다.
+    - Service와 ServiceImpl을 구현 하나마다 기계적으로 쌍으로 만들지 않습니다.
+
+    [외부 연동과 데이터]
+    - 수집 소스 하나의 실패가 전체 수집 실행을 중단시키면 안 됩니다. 실패는 예외 전파 대신 수집 상태로 기록해야 합니다.
+    - 인증정보는 코드, 설정 파일, 로그, 오류 응답에 포함되면 안 됩니다.
+    - URL 정규화·날짜 변환·점수 공식은 규칙 기반으로 처리하며 AI에 맡기지 않습니다.
+
+    [리뷰 방식]
+    - 재현 가능한 결함, 데이터 손실·보안·API 계약 위반, 테스트 부재를 우선 지적합니다.
+    - 포매팅, 사소한 명명 취향, 변경분과 무관한 기존 코드는 지적하지 않습니다.
+    - 사용자 동작, 비즈니스 규칙, API 계약, 데이터 의미, 예외 정책, 완료 조건이 바뀌면 관련 docs/specs 문서 갱신 필요성을 확인합니다.
+
+chat:
+  auto_reply: false
+
+knowledge_base:
+  opt_out: false
+  code_guidelines:
+    enabled: true
+    filePatterns:
+      - 'docs/GROUND_RULES.md'
+      - 'CONTRIBUTING.md'
+  web_search:
+    enabled: true
+  learnings:
+    scope: local
