@@ -17,6 +17,7 @@ reviews:
     enabled: true
     drafts: false
     auto_incremental_review: true
+    auto_pause_after_reviewed_commits: 0
     base_branches:
       - dev
 
@@ -100,6 +101,11 @@ chat:
 
 knowledge_base:
   opt_out: false
+  code_guidelines:
+    enabled: true
+    filePatterns:
+      - 'docs/GROUND_RULES.md'
+      - 'CONTRIBUTING.md'
   web_search:
     enabled: true
   learnings:
