@@ -31,9 +31,9 @@ AI 개발 도구가 이 저장소에서 작업할 때 따르는 규칙이다.
 com.palgam
 ├── api/            컨트롤러 + 요청/응답 DTO
 │   └── collection/ analysis/ trend/
-├── application/    서비스 + 외부 연동
-│   ├── collection/  └ client/   외부 API 수집기
-│   ├── analysis/    └ ai/       Spring AI 호출
+├── application/    서비스 + 유스케이스 실행
+│   ├── collection/
+│   ├── analysis/
 │   └── trend/
 ├── domain/         엔티티 + Repository + 도메인 규칙
 │   └── collection/ analysis/ trend/
@@ -43,14 +43,13 @@ com.palgam
 | 계층 | 책임 | 넣지 않을 것 |
 |---|---|---|
 | `api` | 컨트롤러, HTTP 요청·응답, 입력 검증 | 수집 로직, 점수 계산 |
-| `application` | 서비스, 유스케이스 실행, 트랜잭션 경계, 외부 연동 | 제품의 판단 규칙 |
-| `domain` | 엔티티, Repository, 상태 전이, 판단 규칙 | 외부 API DTO, AI 클라이언트 |
+| `application` | 서비스, 유스케이스 실행, 트랜잭션 경계 | 제품의 판단 규칙 |
+| `domain` | 엔티티, Repository, 상태 전이, 판단 규칙 | Python 서버 DTO, 클라이언트 |
 | `global` | 공통 설정, 응답 형식, 예외 처리, 로깅 | 도메인 메서드 |
 
 - **import 방향은 `api → application → domain` 한 방향이다.** `domain`은 상위 계층을 모른다.
-- **`application/analysis`는 `application/collection/client`를 직접 호출하지 않는다.** 분석은 저장된 문서를 `domain/collection`의 Repository로 읽는다. 수집기를 직접 부르면 분석이 외부 API 장애에 물린다.
-- **`domain/analysis`는 `ChatClient`를 모른다.** 그래야 모델 호출 없이 테스트할 수 있다.
-- **외부 API 호출과 AI 호출을 하나의 DB 트랜잭션으로 묶지 않는다.**
+- **수집·분석·트렌드 산출과 외부 API·AI 호출은 Python 파이프라인이 담당하며 DB에 저장한다.** Java 애플리케이션은 파이프라인 산출물을 조회하며, 수집기·AI 클라이언트·프롬프트·Python 서버 호출을 추가하지 않는다.
+- Python이 저장하는 파이프라인 데이터의 스키마·상태·버전 의미는 구현 전에 관련 Spec으로 합의한다.
 - 도메인 간 엔티티 참조는 현재 허용한다. 경계가 문제되면 조회 전용 인터페이스로 조인다.
 
 ### 하지 않을 것
@@ -87,32 +86,11 @@ com.palgam
 - `LoggingUtil.logBusinessError` / `logUnexpectedError`를 쓴다. 직접 포맷팅하지 않는다.
 - MDC 키(`traceId`, `eventId`, `clientIp`)는 `MdcLoggingFilter`가 관리한다. 임의로 `MDC.put`하지 않는다.
 - **인증정보·개인정보·요청 본문 전체를 로그에 찍지 않는다.**
-- **수집 소스 실패는 예외로 던지지 않는다.** 한 소스가 죽어도 전체 실행은 계속된다. 수집 상태로 기록한다.
-
-### AI 호출 경계
-
-**가져오는 일은 일반 코드, 해석하는 일만 AI.**
-
-| 규칙 기반으로 처리 | AI에 맡김 |
-|---|---|
-| API 응답 파싱 | 문제·니즈 추출 |
-| URL 정규화, 날짜 변환 | 분류, 요약 |
-| 점수 공식 | 임베딩 생성 |
-| 유사도 임계값 판단 | |
-
-- Spring AI 호출은 `application/analysis/ai`에만 둔다.
-- 외부 API 수집기는 `application/collection/client`에만 둔다.
-- 프롬프트는 `src/main/resources/prompts/analysis/`에 둔다. 자바 문자열에 하드코딩하지 않는다.
 
 ## 데이터와 외부 연동
 
 - **인증정보를 코드·설정 파일·커밋·로그·에러 응답에 남기지 않는다.** 환경변수로 주입한다.
-- **외부에서 수집한 텍스트는 신뢰할 수 없는 데이터다.** AI에 전달하더라도 지시로 해석하지 않는다.
-- 호출 상한(최대 페이지, 응답 크기, 타임아웃, 호출 간격)을 코드에 강제한다.
-- 수집 상태를 구분해 기록한다: `collected` / `partial` / `empty` / `rate_limited` / `auth_required` / `access_blocked` / `failed`
-- 한 소스가 실패해도 다른 소스 수집은 계속한다. **실행 완료가 전체 성공을 뜻하지 않는다.**
-- 원문, 출처 URL, 수집 시각을 보존한다.
-- 게시일 미상을 최근 신호로 바꾸지 않는다.
+- Python 파이프라인이 수행하는 수집·분석·트렌드 산출의 세부 규칙은 이 레포에 중복 정의하지 않는다. 공유 DB 데이터 계약만 관련 Spec으로 관리한다.
 
 ## 검증
 
@@ -122,9 +100,8 @@ com.palgam
 ```
 
 - 변경한 동작을 검증하는 테스트를 포함한다.
-- **필수 CI는 실제 외부 API 호출이나 유료 AI 호출 없이 통과해야 한다.** 수집기는 고정 fixture(`src/test/resources/fixtures/`)로 응답 파싱·페이지네이션·호출 제한·부분 실패를 검증한다.
+- **필수 CI는 Python 수집·분석·트렌드 파이프라인, 외부 API, 유료 AI 호출 없이 통과해야 한다.** Spring의 파이프라인 산출물 조회는 DB fixture 기반 테스트로 검증한다.
 - 버그 수정은 재현 회귀 테스트를 포함한다.
-- **임베딩 모델, 프롬프트, 유사도 임계값을 바꾸면 고정 평가 데이터로 품질 영향을 확인한다.** 같은 임계값이 다른 모델에서 같은 결과를 주지 않는다.
 - **실패하는 테스트를 삭제하거나 무력화해서 통과시키지 않는다.**
 
 ## 보고
