@@ -26,8 +26,8 @@ export $(grep -v '^#' .env | xargs)
 ./gradlew test      # 테스트만
 ```
 
-필수 CI는 Python 수집·분석·트렌드 파이프라인, 외부 API, 유료 AI 호출 없이 통과해야 한다.
-Spring의 파이프라인 산출물 조회는 DB fixture 기반 테스트로 검증한다.
+필수 CI는 Python 수집·분석 서버, 외부 API, 유료 AI 호출 없이 통과해야 한다.
+실제 Python 서버 연동 확인은 별도 통합 테스트로 분리한다.
 
 ## 문서
 
@@ -50,7 +50,7 @@ com.palgam
 │   ├── collection/
 │   ├── analysis/
 │   └── trend/
-├── application/    서비스 + 유스케이스 실행
+├── application/    서비스 + Python 수집·분석 서버 연동
 │   ├── collection/
 │   ├── analysis/
 │   └── trend/
@@ -66,7 +66,7 @@ com.palgam
 ```
 
 import 방향은 `api → application → domain` 한 방향이다.
-수집·분석·트렌드 산출과 외부 API·AI 호출은 Python 파이프라인이 담당하고 DB에 저장한다. Java 애플리케이션은 파이프라인 산출물을 조회한다.
+수집·분석 실행과 외부 API·AI 호출은 Python 서버가 담당한다. Java 애플리케이션은 해당 서버와의 연동 계약을 따른다.
 경계 규칙은 [`docs/GROUND_RULES.md`](docs/GROUND_RULES.md) 5절 참조.
 
 ## 응답 형식
