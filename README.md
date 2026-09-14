@@ -26,8 +26,8 @@ export $(grep -v '^#' .env | xargs)
 ./gradlew test      # 테스트만
 ```
 
-필수 CI는 실제 외부 API 호출이나 유료 AI 호출 없이 통과해야 한다.
-실제 연동 확인과 모델 품질 평가는 별도 통합 테스트로 분리한다.
+필수 CI는 Python 수집·분석·트렌드 파이프라인, 외부 API, 유료 AI 호출 없이 통과해야 한다.
+Spring의 파이프라인 산출물 조회는 DB fixture 기반 테스트로 검증한다.
 
 ## 문서
 
@@ -42,15 +42,40 @@ export $(grep -v '^#' .env | xargs)
 
 ## 패키지 구조
 
-기술 계층이 아니라 기능으로 먼저 나눈다.
+최상위는 계층, 그 아래를 도메인으로 나눈다.
 
 ```
 com.palgam
-├── collection/     외부 자료 수집
-├── analysis/       수집 문서 해석, 그룹화, 점수 계산
-├── trend/          사용자에게 제공할 트렌드 조회
-└── shared/         실제로 여러 기능이 공유하는 기술 요소
+├── api/            컨트롤러 + 요청/응답 DTO
+│   ├── collection/
+│   ├── analysis/
+│   └── trend/
+├── application/    서비스 + 유스케이스 실행
+│   ├── collection/
+│   ├── analysis/
+│   └── trend/
+├── domain/         엔티티 + Repository + 도메인 규칙
+│   ├── collection/
+│   ├── analysis/
+│   └── trend/
+└── global/
+    ├── common/     ApiResponse
+    ├── error/      ErrorCode, BusinessException, GlobalExceptionHandler
+    ├── logging/    LoggingUtil, MdcLoggingFilter
+    └── config/
 ```
 
-각 기능 내부는 `api` → `application` → `domain` / `infrastructure`.
+import 방향은 `api → application → domain` 한 방향이다.
+수집·분석·트렌드 산출과 외부 API·AI 호출은 Python 파이프라인이 담당하고 DB에 저장한다. Java 애플리케이션은 파이프라인 산출물을 조회한다.
 경계 규칙은 [`docs/GROUND_RULES.md`](docs/GROUND_RULES.md) 5절 참조.
+
+## 응답 형식
+
+```json
+{ "success": true,  "data": { } }
+{ "success": false, "error": { "code": "COMMON_001", "message": "...", "detail": { } } }
+```
+
+에러 코드는 `global/error/ErrorCode`에만 정의한다.
+예상하지 못한 오류는 `error.detail.eventId`를 내려주며, 같은 값이 서버 로그에 남는다.
+상세는 [`docs/GROUND_RULES.md`](docs/GROUND_RULES.md) 5-1절 참조.
