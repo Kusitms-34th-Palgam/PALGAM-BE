@@ -43,6 +43,7 @@ Python은 고정된 `MegaTrend.code` 목록을 AI 입력에 포함하고, 최대
 |  | `business_division` | `VARCHAR(30)`, BusinessDivision 계약 |
 |  | `relation_type` | `VARCHAR(20)` NULL, `FUTURE`/`INNOVATION`/`STABLE`/`EXPANSION` |
 |  | `keywords` | `JSONB`, 문자열 배열, 기본값 `[]` |
+|  | `external_key` | `VARCHAR(200)` NULL, Python 파이프라인의 재실행 식별자. Spring이 만든 행은 NULL |
 |  | `created_at`, `updated_at` | `TIMESTAMPTZ` |
 | `mega_trend` | `id` | `BIGINT` PK, DB identity |
 |  | `code` | `VARCHAR(50)` UNIQUE, 안정적인 코드 |
@@ -116,6 +117,8 @@ Python은 고정된 `MegaTrend.code` 목록을 AI 입력에 포함하고, 최대
 ### 복합 제약·인덱스
 
 - `block_mega_trend`: `UNIQUE(block_id, mega_trend_id)`, `UNIQUE(block_id, display_order)`. Block당 최대 2개라는 상한은 Python 저장 로직에서도 검증한다.
+- `block`: `external_key IS NOT NULL`인 행만 대상으로 하는 partial unique index를 둔다. Python은 이 키로 Block을 식별해 재실행 시 중복 INSERT를 DB가 거부하게 한다.
+- `block_evidence`: `(block_id, source_type, md5(source_url))` 표현식 unique index를 둔다. `source_url`이 `TEXT`라 btree 엔트리 상한을 넘길 수 있어 원문 값 대신 digest를 인덱싱한다.
 - `block_analysis`: `UNIQUE(block_id, version)`.
 - `block_axis_assessment`: `UNIQUE(block_analysis_id, axis)`.
 - `bookmark`: `UNIQUE(user_id, block_id)`.
@@ -143,7 +146,30 @@ Python은 고정된 `MegaTrend.code` 목록을 AI 입력에 포함하고, 최대
 | `SMART_HOME` | 스마트홈·자동화 |
 | `PREMIUM_CARE` | 프리미엄 케어 |
 
-- `Channel` 참조 데이터도 Flyway가 소유한다. 다만 현재 ERD에는 Python과 공유할 채널 코드·표시명 목록이 없으므로, 이번 초기 마이그레이션에서는 임의 Channel 행을 만들지 않는다. 목록이 확정되면 별도 Flyway 마이그레이션으로 추가하며, 애플리케이션은 임의 코드를 생성하지 않는다.
+- `Channel` 참조 데이터도 Flyway가 소유한다. Python과 공유하는 코드 목록은 다음 18개로 확정하며, 8개 `type`을 모두 덮는다. 애플리케이션은 임의 코드를 생성하지 않고, 목록에 없는 채널을 만나면 해당 근거를 저장하지 않고 실패로 기록한다.
+
+| type | code | name |
+|---|---|---|
+| `SOCIAL` | `instagram` | 인스타그램 |
+| `SOCIAL` | `youtube` | 유튜브 |
+| `COMMUNITY` | `hacker_news` | 해커뉴스 |
+| `COMMUNITY` | `github` | 깃허브 |
+| `COMMUNITY` | `hugging_face` | 허깅페이스 |
+| `COMMUNITY` | `naver_blog` | 네이버 블로그 |
+| `COMMUNITY` | `community_forum` | 커뮤니티 포럼 |
+| `SEARCH` | `naver_search` | 네이버 검색 |
+| `COMMERCE` | `naver_shopping` | 네이버 쇼핑 |
+| `COMMERCE` | `apple_app_store` | 앱스토어 |
+| `NEWS` | `arxiv` | arXiv |
+| `NEWS` | `web_article` | 웹 아티클 |
+| `CROWDFUNDING` | `wadiz` | 와디즈 |
+| `CROWDFUNDING` | `kickstarter` | 킥스타터 |
+| `AWARD` | `ces_innovation_award` | CES 혁신상 |
+| `AWARD` | `red_dot` | 레드닷 |
+| `EXHIBITION` | `ces` | CES |
+| `EXHIBITION` | `ifa` | IFA |
+
+- `web_article`은 특정 플랫폼에 속하지 않는 독립 웹 아티클·블로그 원문을 담는 항목이다. 특정 호스트가 반복해서 쌓이면 별도 마이그레이션으로 전용 코드를 추가한다.
 
 ### JSONB
 
@@ -182,7 +208,8 @@ Python은 고정된 `MegaTrend.code` 목록을 AI 입력에 포함하고, 최대
 - [ ] 명세된 enum 허용값, score·좌표·display order 범위, 복합 unique, 전체 사업부 partial unique가 DB와 엔티티 양쪽에서 검증된다.
 - [ ] JSONB 필드가 배열·객체 원형을 보존하고 `NULL`과 빈 배열의 의미가 구분된다.
 - [ ] `created_at`/`updated_at` 감사와 Python 시간 컬럼 계약이 동작하며 `published_at`과 `collected_at`이 섞이지 않는다.
-- [ ] 초기 `MegaTrend` 8개가 Flyway에 존재하고, 중복 코드·이름을 삽입할 수 없다. Channel 초기 데이터는 Python과 공유하는 코드 목록이 확정된 별도 마이그레이션에서 추가한다.
+- [ ] 초기 `MegaTrend` 8개와 `Channel` 18개가 Flyway에 존재하고, 중복 코드·이름을 삽입할 수 없다.
+- [ ] 같은 `external_key`를 가진 Block과 같은 `(block_id, source_type, source_url)` 근거의 중복 INSERT가 DB에서 거부되고, `external_key`가 NULL인 Spring 소유 Block은 영향을 받지 않는다.
 - [ ] Python·Spring·Flyway 쓰기 책임이 분리되어 Spring이 Python 소유의 분류 결과를 수정하지 않는다.
 - [ ] Testcontainers PostgreSQL에서 매핑·제약·초기 데이터·감사 시각을 검증하는 테스트가 통과한다.
 
