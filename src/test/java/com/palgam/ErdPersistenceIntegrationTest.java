@@ -166,6 +166,83 @@ class ErdPersistenceIntegrationTest {
 
     @Test
     @Transactional
+    @DisplayName("Channel 참조 데이터는 Flyway가 소유한 18개 code·name·type 고정 목록이다")
+    void channelReferenceDataIsAFixedList() {
+        List<String> channels = jdbcTemplate.queryForList(
+                "select code || '|' || name || '|' || type from channel",
+                String.class
+        );
+
+        // 닫힌 목록이므로 코드·표시명·type 중 하나만 바뀌어도 이 테스트가 실패해야 한다.
+        assertThat(channels).containsExactlyInAnyOrder(
+                "instagram|인스타그램|SOCIAL",
+                "youtube|유튜브|SOCIAL",
+                "hacker_news|해커뉴스|COMMUNITY",
+                "github|깃허브|COMMUNITY",
+                "hugging_face|허깅페이스|COMMUNITY",
+                "naver_blog|네이버 블로그|COMMUNITY",
+                "community_forum|커뮤니티 포럼|COMMUNITY",
+                "naver_search|네이버 검색|SEARCH",
+                "naver_shopping|네이버 쇼핑|COMMERCE",
+                "apple_app_store|앱스토어|COMMERCE",
+                "arxiv|arXiv|NEWS",
+                "web_article|웹 아티클|NEWS",
+                "wadiz|와디즈|CROWDFUNDING",
+                "kickstarter|킥스타터|CROWDFUNDING",
+                "ces_innovation_award|CES 혁신상|AWARD",
+                "red_dot|레드닷|AWARD",
+                "ces|CES|EXHIBITION",
+                "ifa|IFA|EXHIBITION"
+        );
+    }
+
+    @Test
+    @Transactional
+    @DisplayName("같은 external_key를 가진 Block은 재실행해도 중복 저장되지 않는다")
+    void enforcesBlockExternalKeyUniqueness() {
+        insertPipelineBlock("pipeline rerun", "topic:washing-machine-drum-cleaning-powder");
+
+        assertThatThrownBy(() -> insertPipelineBlock("pipeline rerun duplicate", "topic:washing-machine-drum-cleaning-powder"))
+                .isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    @Test
+    @Transactional
+    @DisplayName("external_key가 NULL인 Spring 소유 Block은 partial unique index의 제약을 받지 않는다")
+    void allowsMultipleBlocksWithoutExternalKey() {
+        insertBlock("spring owned one", null);
+        insertBlock("spring owned two", null);
+
+        assertThat(jdbcTemplate.queryForObject(
+                "select count(*) from block where external_key is null",
+                Integer.class
+        )).isGreaterThanOrEqualTo(2);
+    }
+
+    @Test
+    @Transactional
+    @DisplayName("같은 Block의 같은 원문 URL 근거는 source_type이 같으면 중복 저장되지 않는다")
+    void enforcesBlockEvidenceUniqueness() {
+        long blockId = insertBlock("evidence uniqueness", null);
+        String sourceUrl = "https://www.instagram.com/popular/washing-machine-drum-cleaning-powder/";
+
+        insertEvidence(blockId, "instagram", "ORIGINAL", sourceUrl);
+        insertEvidence(blockId, "naver_search", "SEARCH_RESULT", sourceUrl);
+
+        assertThat(jdbcTemplate.queryForObject(
+                "select count(*) from block_evidence where block_id = ?",
+                Integer.class,
+                blockId
+        )).isEqualTo(2);
+
+        // A constraint violation aborts the surrounding transaction, so the duplicate attempt
+        // must stay the last statement in this test.
+        assertThatThrownBy(() -> insertEvidence(blockId, "instagram", "ORIGINAL", sourceUrl))
+                .isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    @Test
+    @Transactional
     @DisplayName("전체 사업부 WeeklyInsight는 같은 주에 한 행만 저장할 수 있다")
     void enforcesOneAllDivisionInsightPerWeek() {
         insertWeeklyInsight(null, TEST_WEEK, "first");
@@ -226,6 +303,46 @@ class ErdPersistenceIntegrationTest {
                 Timestamp.from(Instant.now())
         );
         return jdbcTemplate.queryForObject("select id from block where title = ?", Long.class, title);
+    }
+
+    private void insertPipelineBlock(String title, String externalKey) {
+        jdbcTemplate.update(
+                """
+                insert into block
+                    (title, summary, business_division, keywords, external_key, created_at, updated_at)
+                values (?, ?, ?, cast(? as jsonb), ?, ?, ?)
+                """,
+                title,
+                "pipeline fixture",
+                "리빙솔루션",
+                "[]",
+                externalKey,
+                Timestamp.from(Instant.now()),
+                Timestamp.from(Instant.now())
+        );
+    }
+
+    private void insertEvidence(long blockId, String channelCode, String sourceType, String sourceUrl) {
+        Long channelId = jdbcTemplate.queryForObject(
+                "select id from channel where code = ?",
+                Long.class,
+                channelCode
+        );
+        jdbcTemplate.update(
+                """
+                insert into block_evidence
+                    (block_id, channel_id, source_title, source_url, source_type, content, published_at, collected_at)
+                values (?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                blockId,
+                channelId,
+                "evidence fixture",
+                sourceUrl,
+                sourceType,
+                "excerpt only",
+                null,
+                Timestamp.from(Instant.now())
+        );
     }
 
     private void insertWeeklyInsight(String businessDivision, LocalDate weekStart, String content) {
