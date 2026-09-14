@@ -1,5 +1,20 @@
 -- Channel reference data and pipeline idempotency keys.
 -- Flyway owns the Channel list; neither Python nor Spring creates arbitrary channel codes.
+--
+-- Deployment prerequisite: the unique indexes below build in a transaction and therefore
+-- block writes to block and block_evidence while they build. This migration ships before
+-- the Python pipeline can write a single row, so both tables are empty and the build is
+-- instantaneous. If either table ever holds meaningful data before this is applied, split
+-- the index statements into their own migration with
+-- `-- flyway:executeInTransaction=false` and CREATE UNIQUE INDEX CONCURRENTLY.
+--
+-- Conflicting rows are not deleted here. Preserved evidence is never overwritten or removed
+-- by a migration, so a duplicate must fail the deployment and be resolved deliberately.
+-- Detect conflicts before applying:
+--   SELECT block_id, source_type, md5(source_url), COUNT(*)
+--   FROM block_evidence
+--   GROUP BY block_id, source_type, md5(source_url)
+--   HAVING COUNT(*) > 1;
 
 INSERT INTO channel (code, name, type) VALUES
     ('instagram', '인스타그램', 'SOCIAL'),

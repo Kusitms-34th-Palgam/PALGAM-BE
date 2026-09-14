@@ -166,28 +166,34 @@ class ErdPersistenceIntegrationTest {
 
     @Test
     @Transactional
-    @DisplayName("Channel 참조 데이터는 8개 type을 모두 덮는 18개 코드로 고정된다")
-    void channelReferenceDataCoversEveryType() {
-        assertThat(jdbcTemplate.queryForObject("select count(*) from channel", Integer.class))
-                .isEqualTo(18);
-
-        List<String> types = jdbcTemplate.queryForList(
-                "select distinct type from channel order by type",
+    @DisplayName("Channel 참조 데이터는 Flyway가 소유한 18개 code·name·type 고정 목록이다")
+    void channelReferenceDataIsAFixedList() {
+        List<String> channels = jdbcTemplate.queryForList(
+                "select code || '|' || name || '|' || type from channel",
                 String.class
         );
-        assertThat(types).containsExactlyInAnyOrder(
-                "SOCIAL",
-                "COMMUNITY",
-                "CROWDFUNDING",
-                "COMMERCE",
-                "NEWS",
-                "AWARD",
-                "EXHIBITION",
-                "SEARCH"
-        );
 
-        assertThat(jdbcTemplate.queryForList("select code from channel", String.class))
-                .contains("instagram", "naver_search", "naver_blog", "web_article");
+        // 닫힌 목록이므로 코드·표시명·type 중 하나만 바뀌어도 이 테스트가 실패해야 한다.
+        assertThat(channels).containsExactlyInAnyOrder(
+                "instagram|인스타그램|SOCIAL",
+                "youtube|유튜브|SOCIAL",
+                "hacker_news|해커뉴스|COMMUNITY",
+                "github|깃허브|COMMUNITY",
+                "hugging_face|허깅페이스|COMMUNITY",
+                "naver_blog|네이버 블로그|COMMUNITY",
+                "community_forum|커뮤니티 포럼|COMMUNITY",
+                "naver_search|네이버 검색|SEARCH",
+                "naver_shopping|네이버 쇼핑|COMMERCE",
+                "apple_app_store|앱스토어|COMMERCE",
+                "arxiv|arXiv|NEWS",
+                "web_article|웹 아티클|NEWS",
+                "wadiz|와디즈|CROWDFUNDING",
+                "kickstarter|킥스타터|CROWDFUNDING",
+                "ces_innovation_award|CES 혁신상|AWARD",
+                "red_dot|레드닷|AWARD",
+                "ces|CES|EXHIBITION",
+                "ifa|IFA|EXHIBITION"
+        );
     }
 
     @Test
