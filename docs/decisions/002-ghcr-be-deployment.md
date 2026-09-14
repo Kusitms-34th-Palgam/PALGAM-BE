@@ -24,4 +24,5 @@
 ## 결과
 
 커밋 SHA로 실행 버전을 식별하고 이전 SHA를 다시 배포해 롤백할 수 있다. 첫 운영 배포 전에는
-전용 SSH 배포 키, 서버 환경 파일, GHCR package read 권한을 구성해야 한다.
+전용 SSH 배포 키, 서버 환경 파일, GHCR package read 권한을 구성해야 한다. GitHub Actions는
+고정된 `ubuntu@/opt/palgam` 경로로만 배포한다.
