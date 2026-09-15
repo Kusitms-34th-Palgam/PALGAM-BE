@@ -287,6 +287,36 @@ class ErdPersistenceIntegrationTest {
         )).isInstanceOf(DataIntegrityViolationException.class);
     }
 
+    @Test
+    @Transactional
+    @DisplayName("BlockAnalysis의 coverage는 0~1 범위를 벗어나면 거부하고 NULL은 허용한다")
+    void enforcesAnalysisCoverageRange() {
+        long blockId = insertBlock("analysis coverage", null);
+
+        insertAnalysis(blockId, 1, BigDecimal.valueOf(0.70));
+        insertAnalysis(blockId, 2, null);
+
+        assertThatThrownBy(() -> insertAnalysis(blockId, 3, BigDecimal.valueOf(1.50)))
+                .isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    private void insertAnalysis(long blockId, int version, BigDecimal coverage) {
+        jdbcTemplate.update(
+                """
+                insert into block_analysis
+                    (block_id, version, overall_score, coverage, why_trending, competitor_startup, analyzed_at)
+                values (?, ?, ?, ?, cast(? as jsonb), cast(? as jsonb), ?)
+                """,
+                blockId,
+                version,
+                BigDecimal.valueOf(54.76),
+                coverage,
+                "[]",
+                "[]",
+                Timestamp.from(Instant.now())
+        );
+    }
+
     private long insertBlock(String title, String relationType) {
         jdbcTemplate.update(
                 """

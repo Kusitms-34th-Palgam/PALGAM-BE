@@ -57,7 +57,8 @@ Python은 고정된 `MegaTrend.code` 목록을 AI 입력에 포함하고, 최대
 | `block_analysis` | `id` | `BIGINT` PK, DB identity |
 |  | `block_id` | `BIGINT` FK → `block.id` |
 |  | `version` | `INT`, `>= 1` CHECK |
-|  | `overall_score` | `NUMERIC(5,2)` NULL, `0..100` CHECK |
+|  | `overall_score` | `NUMERIC(5,2)` NULL, `0..100` CHECK. 측정된 축만으로 계산한 부분 점수일 수 있다. `0.00`은 측정값이고 `NULL`만 미산출 |
+|  | `coverage` | `NUMERIC(3,2)` NULL, `0..1` CHECK. 점수 계산에 포함된 축 가중치의 합. `NULL`은 계산 근거 미상 |
 |  | `lg_connection` | `JSONB` NULL, LG 연관성 설명 |
 |  | `why_trending` | `JSONB`, `{text, sourceUrl}` 배열, 기본값 `[]` |
 |  | `competitor_startup` | `JSONB`, 경쟁사 사례 배열, 기본값 `[]` |
