@@ -99,6 +99,21 @@ class BlockControllerIntegrationTest {
 
     @Test
     @Transactional
+    @DisplayName("최신 분석이 있어도 점수가 미산출이면 PENDING으로 반환한다")
+    void returnsPendingWhenLatestAnalysisHasNoScore() throws Exception {
+        Block block = saveBlock("점수 미산출 블록");
+        saveAnalysis(block, 1, null, null);
+
+        mockMvc.perform(get("/api/blocks").header(HttpHeaders.AUTHORIZATION, bearer()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items[?(@.id == %d)].scoreStatus".formatted(block.getId()))
+                        .value("PENDING"))
+                .andExpect(jsonPath("$.data.items[?(@.id == %d)].coverage".formatted(block.getId()))
+                        .value(org.hamcrest.Matchers.hasItem(org.hamcrest.Matchers.nullValue())));
+    }
+
+    @Test
+    @Transactional
     @DisplayName("overallScore가 0.00이면 PENDING이 아니라 점수 있는 상태로 반환한다")
     void treatsZeroScoreAsMeasuredValue() throws Exception {
         Block block = saveBlock("제조사 주장만 확인된 블록");

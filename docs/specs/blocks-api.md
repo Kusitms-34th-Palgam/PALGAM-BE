@@ -407,6 +407,7 @@ PALGAM-AI 파이프라인과 아래를 확정했다. 변경하려면 양쪽 합�
 - `lgConnection`은 현재 전 블록이 `null`이다. 없을 때 빈 객체를 쓰지 않는다.
 - `overallScore`는 `0`~`100`이며 측정된 축만으로 계산한다. `0.00`은 측정값이고 `null`만 미산출이다.
 - `business_division`은 `LIVING_SOLUTION`/`KITCHEN_SOLUTION`/`BUILTIN_COOKING`/`COMPONENT_SOLUTION` 4종이다.
+- 현재 적재 SQL은 Block 17건을 모두 저장한다. 3C 좌표에서만 제외되는 `NOT_COMPARABLE` 시드 3건도 발굴 후보로 노출하기 위해 `LIVING_SOLUTION`으로 저장하며, 최신 분석은 `overallScore: null`, `coverage: null`, 5축 `UNASSESSED`다.
 - `relation_type`은 현재 파이프라인이 전부 `NULL`로 저장한다. 개수 조회는 당분간 전부 `UNCLASSIFIED`로 나온다.
 - 분석 `version`은 산식 버전과 1:1이며 현재 `4`다. 조회는 항상 최신 `version`을 쓴다.
 
@@ -415,9 +416,8 @@ PALGAM-AI 파이프라인과 아래를 확정했다. 변경하려면 양쪽 합�
 구현 전에 결론이 필요한 항목이다. 임의로 정하지 않는다.
 
 1. **`lgConnection.type` 값 목록** — 기능명세서 [3.2.1]의 "기회/위협 등 판단 배지"에 해당하며, 같은 문서에서 배지 기준이 미확정(🔶OPEN)이다. `relationType`(`FUTURE`/`INNOVATION`/`STABLE`/`EXPANSION`)과 **다른 축의 판단**이므로 어휘가 겹치지 않아야 한다.
-2. **`business_division` NULL 허용 여부** — 파이프라인에 사업 영역이 확정되지 않은 시드가 3건 있고, 현재 컬럼이 `NOT NULL`이라 적재에서 제외되고 있다. 이슈 #14에서 코드 목록과 함께 정한다.
-3. **`comments.items` 요소 구조** — 작성자·내용·시각 필드와 조회 건수 상한. 별도 댓글 Spec으로 분리할지 함께 정한다.
-4. **목록 정렬 기준과 필터** — 현재 계약에는 `page`·`size`만 있다. 기능명세서 [1.3.x], [1.4.1]의 사업부·연관성·검색 필터와 정렬은 후속 범위로 분리한다.
+2. **`comments.items` 요소 구조** — 작성자·내용·시각 필드와 조회 건수 상한. 별도 댓글 Spec으로 분리할지 함께 정한다.
+3. **목록 필터** — 현재 계약에는 `page`·`size`만 있다. 기능명세서 [1.3.x], [1.4.1]의 사업부·연관성·검색 필터는 후속 범위로 분리한다.
 
 ## Acceptance Criteria
 
