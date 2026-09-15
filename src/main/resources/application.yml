@@ -21,6 +21,13 @@ spring:
     enabled: true
     locations: classpath:db/migration
 
+jwt:
+  # 로컬 전용 기본값. 운영은 JWT_SECRET 환경변수로 반드시 덮어쓴다. HS256이라 최소 32바이트 필요.
+  secret: ${JWT_SECRET:local-dev-only-jwt-secret-change-me-32bytes-min}
+  access-token-expiry: 30m
+  refresh-token-expiry-default: 1d
+  refresh-token-expiry-auto-login: 14d
+
 management:
   endpoints:
     web:
