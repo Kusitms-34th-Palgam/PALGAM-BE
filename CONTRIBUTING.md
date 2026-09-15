@@ -32,7 +32,7 @@ refactor/45-analysis-service
 docs/51-update-collection-spec
 ```
 
-브랜치 하나는 가능하면 Issue 하나만 담당한다. 관련 없는 작업을 섞지 않는다.
+브랜치 하나는 Issue 하나를 담당한다. 관련 없는 작업을 섞지 않는다.
 
 ---
 
@@ -54,23 +54,26 @@ docs/51-update-collection-spec
 
 ### 운영 방식
 
-초기에는 팀 전체가 Feature 수준의 Issue를 만들고 담당자를 정한다.
-담당자가 관련 Spec을 읽고 개발 가능한 단위로 Sub-Issue를 분리한다.
+Issue는 **Feature와 Bug 두 종류만** 둔다. Feature를 Sub-Issue로 쪼개지 않는다.
+
+팀 전체가 Feature 수준의 Issue를 만들고 담당자를 정한다.
+담당자는 관련 Spec을 읽고, 세부 작업은 Issue 본문 체크리스트로 관리한다.
 
 ```
-#11 트렌드 수집
-├── #21 수집 소스 등록
-├── #22 소스별 응답 정규화
-├── #23 수집 실행 상태 기록
-└── #24 중복 문서 방지
+#21 feat: 블록 조회 API
+- [ ] 블록 목록 조회
+- [ ] 연관성 유형별 블록 개수 조회
+- [ ] 블록 상세 조회
 ```
 
 ### 크기 기준
 
-`Issue 하나 ≒ PR 하나`
+`Feature Issue 하나 = 기능 하나 = 브랜치 하나 = PR 하나`
 
-구현용 Task/Bug 기준이며, **상위 Feature Issue는 예외**다.
-클래스나 메서드 수준으로 잘게 나누지 않는다.
+- 기능을 Issue로 쪼개지 않는다. **쪼개는 단위는 커밋이다.**
+- 세부 작업은 아래 [Atomic Commit](#atomic-commit) 규칙에 따라 커밋으로 나눈다.
+- 클래스나 메서드 수준으로 Issue를 나누지 않는다.
+- 한 PR로 리뷰하기 어려울 만큼 커지면 Issue를 나누기 전에 **Spec 범위가 맞는지** 먼저 확인한다.
 
 ### 제목
 
@@ -85,9 +88,10 @@ fix: 중복 문서 저장 문제 수정
 
 ### 종료 시점
 
-- Task / Bug: `dev` Merge와 해당 작업 검증 완료 시 종료한다.
-- 기본 브랜치 설정상 자동 종료되지 않으면 담당자가 PR 링크를 남기고 직접 닫는다.
-- Feature: 하위 작업 완료뿐 아니라 **기능 전체 Acceptance Criteria 충족 시** 종료한다.
+- Bug: `dev` Merge와 해당 수정 검증 완료 시 종료한다.
+- Feature: PR이 `dev`에 Merge되고 **기능 전체 Acceptance Criteria를 충족하면** 종료한다.
+- 본문 체크리스트나 Acceptance Criteria가 남아 있으면 Merge되었어도 닫지 않는다.
+- 자동 종료되지 않으면 담당자가 PR 링크를 남기고 직접 닫는다.
 - 운영 배포 여부는 릴리즈로 별도 관리한다.
 
 ---
