@@ -12,15 +12,17 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
 
 /**
- * JWT 기반 stateless 인증. 세션을 쓰지 않고, 로그인/로그아웃/refresh와
- * Swagger, actuator health는 인증 없이 열어둔다 (docs/decisions/003, 004).
+ * JWT 기반 stateless 인증. 세션을 쓰지 않고, 로그인/refresh와 Swagger, actuator health는
+ * 인증 없이 열어둔다 (docs/decisions/003, 004). 로그아웃은 accessToken으로 신원을 확인해야
+ * 하므로 인증이 필요하다 — permitAll에서 제외한다.
  */
 @Configuration
 @EnableConfigurationProperties(JwtProperties.class)
 public class SecurityConfig {
 
     private static final String[] PERMIT_ALL_PATHS = {
-            "/api/auth/**",
+            "/api/auth/login",
+            "/api/auth/refresh",
             "/swagger-ui/**",
             "/swagger-ui.html",
             "/v3/api-docs/**",
