@@ -21,4 +21,9 @@ public record AxisAssessmentResponse(
                 assessment.getStatus(),
                 assessment.getRationale());
     }
+
+    /** 저장되지 않은 축도 상세 응답의 5축 고정 순서를 지키기 위한 미평가 값이다. */
+    public static AxisAssessmentResponse unassessed(AxisType axis) {
+        return new AxisAssessmentResponse(axis, null, AssessmentStatus.UNASSESSED, null);
+    }
 }

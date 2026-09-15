@@ -248,7 +248,7 @@
 | analysis.axes[].score | `number \| null` | 축별 점수. `1`~`4`. 근거 부족이면 `null` |
 | analysis.axes[].status | `string` | 근거 상태. `UNASSESSED` / `INSUFFICIENT` / `SUPPORTED` / `MIXED` / `COUNTER_ONLY` |
 | analysis.axes[].rationale | `string \| null` | 평가 근거 |
-| analysis.whyTrending | `Evidence[]` | 트렌드 주목 근거 목록. **판정된 축마다 1개**이며 블록당 2~4개. 없으면 빈 배열 |
+| analysis.whyTrending | `Evidence[]` | 트렌드 주목 근거 목록. **판정된 축마다 최대 1개**이며 0~5개. 없으면 빈 배열 |
 | analysis.whyTrending[].text | `string` | 근거 설명 |
 | analysis.whyTrending[].sourceUrl | `string \| null` | 출처 URL. 여러 근거를 종합한 서술이면 `null` |
 | analysis.competitorStartup | `Evidence[]` | 경쟁사·스타트업 동향 목록. **현재 파이프라인은 전부 빈 배열을 저장한다** |

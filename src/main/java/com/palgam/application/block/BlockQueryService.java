@@ -12,6 +12,7 @@ import com.palgam.api.block.dto.MegaTrendResponse;
 import com.palgam.domain.analysis.BlockAnalysis;
 import com.palgam.domain.analysis.BlockAnalysisRepository;
 import com.palgam.domain.analysis.BlockAxisAssessmentRepository;
+import com.palgam.domain.analysis.AxisType;
 import com.palgam.domain.analysis.ScoreStatus;
 import com.palgam.domain.collection.Block;
 import com.palgam.domain.collection.BlockMegaTrend;
@@ -27,6 +28,7 @@ import com.palgam.global.error.ErrorCode;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -169,10 +171,15 @@ public class BlockQueryService {
         if (analysis == null) {
             return null;
         }
-        List<AxisAssessmentResponse> axes = blockAxisAssessmentRepository
+        Map<AxisType, AxisAssessmentResponse> assessedAxes = blockAxisAssessmentRepository
                 .findByBlockAnalysisIdOrderByAxisAsc(analysis.getId()).stream()
-                .sorted(java.util.Comparator.comparing(assessment -> assessment.getAxis().ordinal()))
-                .map(AxisAssessmentResponse::from)
+                .collect(Collectors.toMap(
+                        assessment -> assessment.getAxis(),
+                        AxisAssessmentResponse::from,
+                        (left, right) -> left,
+                        () -> new EnumMap<>(AxisType.class)));
+        List<AxisAssessmentResponse> axes = java.util.Arrays.stream(AxisType.values())
+                .map(axis -> assessedAxes.getOrDefault(axis, AxisAssessmentResponse.unassessed(axis)))
                 .toList();
 
         return new BlockAnalysisResponse(
