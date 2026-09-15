@@ -12,11 +12,11 @@
 
 ## 결정
 
-- 인증 방식은 JWT로 확정한다 (accessToken + refreshToken).
+- 인증 방식은 JWT로 확정한다 — accessToken은 JWT, refreshToken은 서버가 발급하는 opaque 값이다 (아래).
 - Spring Security를 도입하고, `AuthenticationEntryPoint`/`AccessDeniedHandler`를 별도 구현해 `ApiResponse` 형식으로 인증/인가 실패를 응답한다 (`GlobalExceptionHandler`를 타지 않음).
 - refreshToken은 서버에 저장해 로그아웃 시 즉시 무효화한다. 별도 Redis 없이 기존 Postgres에 `refresh_tokens` 테이블을 추가한다(이미 DB가 있고, 이 프로젝트 규모에 별도 인프라를 늘릴 이유가 없음).
 - 저장 시 토큰 원문이 아니라 해시를 저장한다(비밀번호와 동일 원칙). DB 유출 시에도 토큰을 바로 재사용할 수 없게 한다.
-- 만료 시간: accessToken 30분, refreshToken 14일.
+- 만료 시간: accessToken 30분. refreshToken은 `autoLogin`에 따라 다르다(아래).
 - `autoLogin`은 refreshToken 발급 여부가 아니라 **refreshToken의 만료 시간**을 바꾼다: `false`(기본) 1일, `true` 14일.
 - `POST /api/auth/refresh`로 accessToken을 재발급한다. refreshToken 자체는 로테이션하지 않는다(구현 단순화, 필요 시 향후 강화). refreshToken이 이 결정의 실효성을 가지려면 이 엔드포인트가 반드시 있어야 한다 — 없으면 `autoLogin`/만료 시간 설정이 전부 무의미해짐.
 - 로그인 실패 횟수 제한/계정 잠금은 이번 범위에 없음(명시적으로 미도입, 필요 시 별도 이슈).

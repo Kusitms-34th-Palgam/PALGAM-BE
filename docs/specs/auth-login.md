@@ -6,7 +6,7 @@
 
 ## 개요
 
-`lgUserId`(사번)와 비밀번호로 로그인해 JWT(accessToken/refreshToken)를 발급받는다. 이후 요청은 `Authorization: Bearer <accessToken>`으로 인증한다.
+`lgUserId`(사번)와 비밀번호로 로그인해 accessToken(JWT)과 refreshToken(서버가 발급하는 opaque 값)을 발급받는다. 이후 요청은 `Authorization: Bearer <accessToken>`으로 인증한다.
 
 ## 동작
 
@@ -45,7 +45,7 @@
   "success": true,
   "data": {
     "accessToken": "eyJhbGciOiJIUzI1NiJ9...",
-    "refreshToken": "eyJhbGciOiJIUzI1NiJ9...",
+    "refreshToken": "Qm5oteh0xDFz8zxX5yaXQNUG7cvnRPEuZ7FWXq6TYQqR",
     "user": {
       "id": 1,
       "lgUserId": "dohyeon.park",
@@ -70,7 +70,7 @@
 
 ```json
 {
-  "refreshToken": "eyJhbGciOiJIUzI1NiJ9..."
+  "refreshToken": "Qm5oteh0xDFz8zxX5yaXQNUG7cvnRPEuZ7FWXq6TYQqR"
 }
 ```
 
