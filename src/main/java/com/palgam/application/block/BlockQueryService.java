@@ -1,0 +1,157 @@
+package com.palgam.application.block;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.palgam.api.block.dto.BlockListResponse;
+import com.palgam.api.block.dto.BlockSummaryResponse;
+import com.palgam.api.block.dto.MegaTrendResponse;
+import com.palgam.domain.analysis.BlockAnalysis;
+import com.palgam.domain.analysis.BlockAnalysisRepository;
+import com.palgam.domain.analysis.ScoreStatus;
+import com.palgam.domain.collection.Block;
+import com.palgam.domain.collection.BlockMegaTrend;
+import com.palgam.domain.collection.BlockMegaTrendRepository;
+import com.palgam.domain.collection.BlockRepository;
+import com.palgam.domain.user.BlockCommentCount;
+import com.palgam.domain.user.BookmarkRepository;
+import com.palgam.domain.user.CommentRepository;
+import java.math.BigDecimal;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+/**
+ * Block 조회. Python 파이프라인이 저장한 결과를 읽기만 하며 수집·분석을 수행하지 않는다.
+ *
+ * <p>Block마다 최신 {@code version} 분석 한 건만 화면에 쓴다. 분석·메가 트렌드·북마크·댓글 수는
+ * 행마다 조회하지 않고 페이지 전체의 ID로 한 번씩 모아 조회한다.
+ */
+@Service
+@Transactional(readOnly = true)
+public class BlockQueryService {
+
+    private final BlockRepository blockRepository;
+    private final BlockAnalysisRepository blockAnalysisRepository;
+    private final BlockMegaTrendRepository blockMegaTrendRepository;
+    private final BookmarkRepository bookmarkRepository;
+    private final CommentRepository commentRepository;
+    private final AssessmentNoticeFactory assessmentNoticeFactory;
+
+    public BlockQueryService(BlockRepository blockRepository,
+                             BlockAnalysisRepository blockAnalysisRepository,
+                             BlockMegaTrendRepository blockMegaTrendRepository,
+                             BookmarkRepository bookmarkRepository,
+                             CommentRepository commentRepository,
+                             AssessmentNoticeFactory assessmentNoticeFactory) {
+        this.blockRepository = blockRepository;
+        this.blockAnalysisRepository = blockAnalysisRepository;
+        this.blockMegaTrendRepository = blockMegaTrendRepository;
+        this.bookmarkRepository = bookmarkRepository;
+        this.commentRepository = commentRepository;
+        this.assessmentNoticeFactory = assessmentNoticeFactory;
+    }
+
+    public BlockListResponse findBlocks(Long userId, int page, int size) {
+        Page<Block> blocks = blockRepository.findAllByOrderByIdDesc(PageRequest.of(page, size));
+        List<Long> blockIds = blocks.getContent().stream().map(Block::getId).toList();
+
+        Map<Long, BlockAnalysis> latestAnalyses = latestAnalysesByBlockId(blockIds);
+        Map<Long, List<MegaTrendResponse>> megaTrends = megaTrendsByBlockId(blockIds);
+        Set<Long> bookmarkedBlockIds = bookmarkedBlockIds(userId, blockIds);
+        Map<Long, Long> commentCounts = commentCountsByBlockId(blockIds);
+
+        List<BlockSummaryResponse> items = blocks.getContent().stream()
+                .map(block -> toSummary(
+                        block,
+                        latestAnalyses.get(block.getId()),
+                        megaTrends.getOrDefault(block.getId(), List.of()),
+                        bookmarkedBlockIds.contains(block.getId()),
+                        commentCounts.getOrDefault(block.getId(), 0L)))
+                .toList();
+
+        return new BlockListResponse(
+                items,
+                blocks.getTotalElements(),
+                page,
+                size,
+                assessmentNoticeFactory.create());
+    }
+
+    private BlockSummaryResponse toSummary(Block block,
+                                           BlockAnalysis analysis,
+                                           List<MegaTrendResponse> megaTrends,
+                                           boolean bookmarked,
+                                           long commentCount) {
+        BigDecimal overallScore = analysis == null ? null : analysis.getOverallScore();
+        BigDecimal coverage = analysis == null ? null : analysis.getCoverage();
+
+        return new BlockSummaryResponse(
+                block.getId(),
+                block.getTitle(),
+                block.getSummary(),
+                block.getBusinessDivision(),
+                megaTrends,
+                block.getRelationType(),
+                toKeywords(block.getKeywords()),
+                overallScore,
+                coverage,
+                ScoreStatus.of(overallScore, coverage),
+                bookmarked,
+                commentCount,
+                analysis == null ? null : analysis.getAnalyzedAt());
+    }
+
+    private Map<Long, BlockAnalysis> latestAnalysesByBlockId(Collection<Long> blockIds) {
+        if (blockIds.isEmpty()) {
+            return Map.of();
+        }
+        return blockAnalysisRepository.findLatestByBlockIds(blockIds).stream()
+                .collect(Collectors.toMap(analysis -> analysis.getBlock().getId(), Function.identity()));
+    }
+
+    private Map<Long, List<MegaTrendResponse>> megaTrendsByBlockId(Collection<Long> blockIds) {
+        if (blockIds.isEmpty()) {
+            return Map.of();
+        }
+        Map<Long, List<MegaTrendResponse>> grouped = new HashMap<>();
+        for (BlockMegaTrend link : blockMegaTrendRepository.findWithMegaTrendByBlockIds(blockIds)) {
+            grouped.computeIfAbsent(link.getBlock().getId(), key -> new ArrayList<>())
+                    .add(MegaTrendResponse.from(link.getMegaTrend()));
+        }
+        return grouped;
+    }
+
+    private Set<Long> bookmarkedBlockIds(Long userId, Collection<Long> blockIds) {
+        if (userId == null || blockIds.isEmpty()) {
+            return Set.of();
+        }
+        return new HashSet<>(bookmarkRepository.findBookmarkedBlockIds(userId, blockIds));
+    }
+
+    private Map<Long, Long> commentCountsByBlockId(Collection<Long> blockIds) {
+        if (blockIds.isEmpty()) {
+            return Map.of();
+        }
+        return commentRepository.countByBlockIds(blockIds).stream()
+                .collect(Collectors.toMap(BlockCommentCount::blockId, BlockCommentCount::count));
+    }
+
+    /** {@code keywords}는 JSONB 문자열 배열이다. 배열이 아니면 빈 목록으로 본다. */
+    private List<String> toKeywords(JsonNode keywords) {
+        if (keywords == null || !keywords.isArray()) {
+            return List.of();
+        }
+        List<String> values = new ArrayList<>(keywords.size());
+        keywords.forEach(keyword -> values.add(keyword.asText()));
+        return values;
+    }
+}

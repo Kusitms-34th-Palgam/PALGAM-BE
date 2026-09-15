@@ -1,0 +1,179 @@
+package com.palgam.api.block;
+
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import com.fasterxml.jackson.databind.node.JsonNodeFactory;
+import com.palgam.TestcontainersConfiguration;
+import com.palgam.domain.analysis.BlockAnalysis;
+import com.palgam.domain.analysis.BlockAnalysisRepository;
+import com.palgam.domain.collection.Block;
+import com.palgam.domain.collection.BlockRepository;
+import com.palgam.domain.collection.RelationType;
+import com.palgam.domain.user.User;
+import com.palgam.domain.user.UserRepository;
+import com.palgam.global.security.JwtProvider;
+import java.math.BigDecimal;
+import java.time.Instant;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.context.annotation.Import;
+import org.springframework.http.HttpHeaders;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.transaction.annotation.Transactional;
+
+@SpringBootTest
+@AutoConfigureMockMvc
+@Import(TestcontainersConfiguration.class)
+class BlockControllerIntegrationTest {
+
+    @Autowired
+    private MockMvc mockMvc;
+
+    @Autowired
+    private BlockRepository blockRepository;
+
+    @Autowired
+    private BlockAnalysisRepository blockAnalysisRepository;
+
+    @Autowired
+    private UserRepository userRepository;
+
+    @Autowired
+    private JwtProvider jwtProvider;
+
+    private String accessToken;
+
+    @BeforeEach
+    void seedUser() {
+        User user = userRepository.save(new User(
+                "block-test-" + System.nanoTime(), "블록 조회 테스트", null, "LIVING_SOLUTION", "hash"));
+        accessToken = jwtProvider.createAccessToken(user.getId());
+    }
+
+    @Test
+    @Transactional
+    @DisplayName("인증 없이 호출하면 401과 AUTH_002를 반환한다")
+    void rejectsUnauthenticatedRequest() throws Exception {
+        mockMvc.perform(get("/api/blocks"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.success").value(false))
+                .andExpect(jsonPath("$.error.code").value("AUTH_002"));
+    }
+
+    @Test
+    @Transactional
+    @DisplayName("size가 허용 범위를 벗어나면 400과 COMMON_001을 반환한다")
+    void rejectsOutOfRangeSize() throws Exception {
+        mockMvc.perform(get("/api/blocks").param("size", "101").header(HttpHeaders.AUTHORIZATION, bearer()))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.code").value("COMMON_001"));
+    }
+
+    @Test
+    @Transactional
+    @DisplayName("분석이 없는 블록은 scoreStatus가 PENDING이고 점수가 null이다")
+    void returnsPendingWhenAnalysisMissing() throws Exception {
+        Block block = saveBlock("분석 전 블록");
+
+        mockMvc.perform(get("/api/blocks").header(HttpHeaders.AUTHORIZATION, bearer()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items[?(@.id == %d)].scoreStatus".formatted(block.getId()))
+                        .value("PENDING"))
+                .andExpect(jsonPath("$.data.items[?(@.id == %d)].overallScore".formatted(block.getId()))
+                        .value(org.hamcrest.Matchers.hasItem(org.hamcrest.Matchers.nullValue())));
+    }
+
+    @Test
+    @Transactional
+    @DisplayName("overallScore가 0.00이면 PENDING이 아니라 점수 있는 상태로 반환한다")
+    void treatsZeroScoreAsMeasuredValue() throws Exception {
+        Block block = saveBlock("제조사 주장만 확인된 블록");
+        saveAnalysis(block, 1, new BigDecimal("0.00"), new BigDecimal("0.55"));
+
+        mockMvc.perform(get("/api/blocks").header(HttpHeaders.AUTHORIZATION, bearer()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items[?(@.id == %d)].scoreStatus".formatted(block.getId()))
+                        .value("PARTIAL"))
+                .andExpect(jsonPath("$.data.items[?(@.id == %d)].overallScore".formatted(block.getId()))
+                        .value(org.hamcrest.Matchers.hasItem(org.hamcrest.Matchers.notNullValue())));
+    }
+
+    @Test
+    @Transactional
+    @DisplayName("coverage가 1.00이면 SCORED, 미만이면 PARTIAL로 구분한다")
+    void separatesFullAndPartialCoverage() throws Exception {
+        Block full = saveBlock("5축 모두 측정된 블록");
+        saveAnalysis(full, 1, new BigDecimal("72.50"), BigDecimal.ONE);
+        Block partial = saveBlock("일부 축만 측정된 블록");
+        saveAnalysis(partial, 1, new BigDecimal("54.76"), new BigDecimal("0.70"));
+
+        mockMvc.perform(get("/api/blocks").header(HttpHeaders.AUTHORIZATION, bearer()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items[?(@.id == %d)].scoreStatus".formatted(full.getId()))
+                        .value("SCORED"))
+                .andExpect(jsonPath("$.data.items[?(@.id == %d)].scoreStatus".formatted(partial.getId()))
+                        .value("PARTIAL"));
+    }
+
+    @Test
+    @Transactional
+    @DisplayName("점수는 해당 블록의 최신 version 분석만 사용한다")
+    void usesLatestAnalysisVersionOnly() throws Exception {
+        Block block = saveBlock("여러 버전이 있는 블록");
+        saveAnalysis(block, 1, new BigDecimal("10.00"), new BigDecimal("0.50"));
+        saveAnalysis(block, 4, new BigDecimal("88.00"), BigDecimal.ONE);
+
+        mockMvc.perform(get("/api/blocks").header(HttpHeaders.AUTHORIZATION, bearer()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items[?(@.id == %d)].overallScore".formatted(block.getId()))
+                        .value(org.hamcrest.Matchers.hasItem(org.hamcrest.Matchers.comparesEqualTo(88.0))));
+    }
+
+    @Test
+    @Transactional
+    @DisplayName("totalCount는 페이지 건수가 아니라 전체 블록 수다")
+    void totalCountCountsAllBlocks() throws Exception {
+        saveBlock("첫 블록");
+        saveBlock("둘째 블록");
+        saveBlock("셋째 블록");
+
+        mockMvc.perform(get("/api/blocks")
+                        .param("size", "1")
+                        .header(HttpHeaders.AUTHORIZATION, bearer()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items.length()").value(1))
+                .andExpect(jsonPath("$.data.totalCount")
+                        .value(org.hamcrest.Matchers.greaterThanOrEqualTo(3)));
+    }
+
+    private String bearer() {
+        return "Bearer " + accessToken;
+    }
+
+    private Block saveBlock(String title) {
+        return blockRepository.save(new Block(
+                title,
+                "조회 테스트 fixture",
+                "LIVING_SOLUTION",
+                RelationType.INNOVATION,
+                JsonNodeFactory.instance.arrayNode().add("키워드")));
+    }
+
+    private void saveAnalysis(Block block, int version, BigDecimal overallScore, BigDecimal coverage) {
+        blockAnalysisRepository.save(new BlockAnalysis(
+                block,
+                version,
+                overallScore,
+                coverage,
+                null,
+                JsonNodeFactory.instance.arrayNode(),
+                JsonNodeFactory.instance.arrayNode(),
+                Instant.parse("2026-09-12T13:15:06Z")));
+    }
+}
