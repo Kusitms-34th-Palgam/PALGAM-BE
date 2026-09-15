@@ -1,6 +1,7 @@
 package com.palgam.api.block;
 
 import com.palgam.api.block.dto.BlockListResponse;
+import com.palgam.api.block.dto.BlockCountsResponse;
 import com.palgam.application.block.BlockQueryService;
 import com.palgam.global.common.ApiResponse;
 import io.swagger.v3.oas.annotations.Operation;
@@ -43,5 +44,17 @@ public class BlockController {
             @RequestParam(defaultValue = "0") @Min(0) int page,
             @RequestParam(defaultValue = "20") @Min(1) @Max(MAX_PAGE_SIZE) int size) {
         return ApiResponse.ok(blockQueryService.findBlocks(memberId, page, size));
+    }
+
+    @GetMapping("/counts")
+    @Operation(
+            summary = "연관성 유형별 블록 개수 조회",
+            description = """
+                    LG 연관성 유형별 블록 수를 반환한다. 0건인 유형도 생략하지 않는다.
+                    연관성이 정해지지 않은 블록은 UNCLASSIFIED로만 집계한다.
+                    """)
+    @SecurityRequirement(name = "bearerAuth")
+    public ApiResponse<BlockCountsResponse> countBlocks() {
+        return ApiResponse.ok(blockQueryService.countByRelationType());
     }
 }

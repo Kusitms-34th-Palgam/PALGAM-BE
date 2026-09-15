@@ -152,6 +152,47 @@ class BlockControllerIntegrationTest {
                         .value(org.hamcrest.Matchers.greaterThanOrEqualTo(3)));
     }
 
+    @Test
+    @Transactional
+    @DisplayName("개수 조회는 0건 유형도 생략하지 않고 5개 유형을 모두 반환한다")
+    void returnsEveryRelationTypeIncludingZero() throws Exception {
+        mockMvc.perform(get("/api/blocks/counts").header(HttpHeaders.AUTHORIZATION, bearer()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.counts.length()").value(5))
+                .andExpect(jsonPath("$.data.counts[*].relationType")
+                        .value(org.hamcrest.Matchers.containsInAnyOrder(
+                                "FUTURE", "INNOVATION", "STABLE", "EXPANSION", "UNCLASSIFIED")));
+    }
+
+    @Test
+    @Transactional
+    @DisplayName("연관성이 없는 블록은 UNCLASSIFIED로만 집계되고 counts 합은 totalCount와 같다")
+    void countsUnclassifiedSeparatelyAndSumsToTotal() throws Exception {
+        blockRepository.save(new Block(
+                "미분류 블록",
+                "조회 테스트 fixture",
+                "LIVING_SOLUTION",
+                null,
+                JsonNodeFactory.instance.arrayNode()));
+        saveBlock("혁신 블록");
+
+        String body = mockMvc.perform(get("/api/blocks/counts")
+                        .header(HttpHeaders.AUTHORIZATION, bearer()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.counts[?(@.relationType == 'UNCLASSIFIED')].count")
+                        .value(org.hamcrest.Matchers.hasItem(
+                                org.hamcrest.Matchers.greaterThanOrEqualTo(1))))
+                .andReturn().getResponse().getContentAsString();
+
+        com.fasterxml.jackson.databind.JsonNode data =
+                new com.fasterxml.jackson.databind.ObjectMapper().readTree(body).get("data");
+        long sum = 0;
+        for (com.fasterxml.jackson.databind.JsonNode count : data.get("counts")) {
+            sum += count.get("count").asLong();
+        }
+        org.assertj.core.api.Assertions.assertThat(sum).isEqualTo(data.get("totalCount").asLong());
+    }
+
     private String bearer() {
         return "Bearer " + accessToken;
     }

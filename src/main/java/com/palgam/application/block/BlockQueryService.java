@@ -2,6 +2,7 @@ package com.palgam.application.block;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.palgam.api.block.dto.BlockListResponse;
+import com.palgam.api.block.dto.BlockCountsResponse;
 import com.palgam.api.block.dto.BlockSummaryResponse;
 import com.palgam.api.block.dto.MegaTrendResponse;
 import com.palgam.domain.analysis.BlockAnalysis;
@@ -11,6 +12,8 @@ import com.palgam.domain.collection.Block;
 import com.palgam.domain.collection.BlockMegaTrend;
 import com.palgam.domain.collection.BlockMegaTrendRepository;
 import com.palgam.domain.collection.BlockRepository;
+import com.palgam.domain.collection.BlockRelationTypeCount;
+import com.palgam.domain.collection.RelationType;
 import com.palgam.domain.user.BlockCommentCount;
 import com.palgam.domain.user.BookmarkRepository;
 import com.palgam.domain.user.CommentRepository;
@@ -38,6 +41,9 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 @Transactional(readOnly = true)
 public class BlockQueryService {
+
+    /** 연관성 미분류 Block을 세는 집계 키. {@code relation_type}에 저장되는 값이 아니다. */
+    private static final String UNCLASSIFIED = "UNCLASSIFIED";
 
     private final BlockRepository blockRepository;
     private final BlockAnalysisRepository blockAnalysisRepository;
@@ -84,6 +90,38 @@ public class BlockQueryService {
                 page,
                 size,
                 assessmentNoticeFactory.create());
+    }
+
+    /**
+     * 연관성 유형별 Block 수.
+     *
+     * <p>0건인 유형도 생략하지 않는다. 배지에서 키가 사라지면 "0건"과 "집계 대상 아님"이
+     * 구분되지 않는다. {@code relationType}이 {@code null}인 Block은 4개 유형 어디에도
+     * 넣지 않고 {@code UNCLASSIFIED}로만 센다.
+     */
+    public BlockCountsResponse countByRelationType() {
+        Map<RelationType, Long> counted = new HashMap<>();
+        long unclassified = 0;
+
+        for (BlockRelationTypeCount row : blockRepository.countGroupByRelationType()) {
+            if (row.relationType() == null) {
+                unclassified += row.count();
+            } else {
+                counted.merge(row.relationType(), row.count(), Long::sum);
+            }
+        }
+
+        List<BlockCountsResponse.RelationTypeCount> counts = new ArrayList<>();
+        long total = 0;
+        for (RelationType relationType : RelationType.values()) {
+            long count = counted.getOrDefault(relationType, 0L);
+            counts.add(new BlockCountsResponse.RelationTypeCount(relationType.name(), count));
+            total += count;
+        }
+        counts.add(new BlockCountsResponse.RelationTypeCount(UNCLASSIFIED, unclassified));
+        total += unclassified;
+
+        return new BlockCountsResponse(total, counts);
     }
 
     private BlockSummaryResponse toSummary(Block block,
