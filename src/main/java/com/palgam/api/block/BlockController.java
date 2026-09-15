@@ -2,6 +2,7 @@ package com.palgam.api.block;
 
 import com.palgam.api.block.dto.BlockListResponse;
 import com.palgam.api.block.dto.BlockCountsResponse;
+import com.palgam.api.block.dto.BlockDetailResponse;
 import com.palgam.application.block.BlockQueryService;
 import com.palgam.global.common.ApiResponse;
 import io.swagger.v3.oas.annotations.Operation;
@@ -12,6 +13,7 @@ import jakarta.validation.constraints.Min;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -56,5 +58,20 @@ public class BlockController {
     @SecurityRequirement(name = "bearerAuth")
     public ApiResponse<BlockCountsResponse> countBlocks() {
         return ApiResponse.ok(blockQueryService.countByRelationType());
+    }
+
+    @GetMapping("/{blockId}")
+    @Operation(
+            summary = "블록 상세 조회",
+            description = """
+                    블록 상세와 최신 분석, 5축 평가, 트렌드 근거, 댓글 정보를 조회한다.
+                    분석이나 댓글이 없어도 200으로 응답하며 null과 빈 배열로 구분한다.
+                    댓글 요소 구조는 미확정이라 items는 현재 항상 빈 배열이고 totalCount만 실제 값이다.
+                    """)
+    @SecurityRequirement(name = "bearerAuth")
+    public ApiResponse<BlockDetailResponse> findBlock(
+            @AuthenticationPrincipal Long memberId,
+            @PathVariable Long blockId) {
+        return ApiResponse.ok(blockQueryService.findBlock(memberId, blockId));
     }
 }

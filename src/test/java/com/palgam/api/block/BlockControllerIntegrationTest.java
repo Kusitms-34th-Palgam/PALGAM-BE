@@ -8,6 +8,10 @@ import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.palgam.TestcontainersConfiguration;
 import com.palgam.domain.analysis.BlockAnalysis;
 import com.palgam.domain.analysis.BlockAnalysisRepository;
+import com.palgam.domain.analysis.AssessmentStatus;
+import com.palgam.domain.analysis.AxisType;
+import com.palgam.domain.analysis.BlockAxisAssessment;
+import com.palgam.domain.analysis.BlockAxisAssessmentRepository;
 import com.palgam.domain.collection.Block;
 import com.palgam.domain.collection.BlockRepository;
 import com.palgam.domain.collection.RelationType;
@@ -40,6 +44,9 @@ class BlockControllerIntegrationTest {
 
     @Autowired
     private BlockAnalysisRepository blockAnalysisRepository;
+
+    @Autowired
+    private BlockAxisAssessmentRepository blockAxisAssessmentRepository;
 
     @Autowired
     private UserRepository userRepository;
@@ -191,6 +198,66 @@ class BlockControllerIntegrationTest {
             sum += count.get("count").asLong();
         }
         org.assertj.core.api.Assertions.assertThat(sum).isEqualTo(data.get("totalCount").asLong());
+    }
+
+    @Test
+    @Transactional
+    @DisplayName("존재하지 않는 블록 상세를 요청하면 404와 BLOCK_001을 반환한다")
+    void returnsNotFoundForUnknownBlock() throws Exception {
+        mockMvc.perform(get("/api/blocks/{blockId}", 999_999_999L)
+                        .header(HttpHeaders.AUTHORIZATION, bearer()))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.success").value(false))
+                .andExpect(jsonPath("$.error.code").value("BLOCK_001"));
+    }
+
+    @Test
+    @Transactional
+    @DisplayName("분석과 댓글이 없어도 200으로 응답하고 null과 빈 배열을 구분한다")
+    void returnsDetailWithoutAnalysisOrComments() throws Exception {
+        Block block = saveBlock("분석도 댓글도 없는 블록");
+
+        mockMvc.perform(get("/api/blocks/{blockId}", block.getId())
+                        .header(HttpHeaders.AUTHORIZATION, bearer()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.analysis").doesNotExist())
+                .andExpect(jsonPath("$.data.scoreStatus").value("PENDING"))
+                .andExpect(jsonPath("$.data.comments.totalCount").value(0))
+                .andExpect(jsonPath("$.data.comments.items").isArray())
+                .andExpect(jsonPath("$.data.comments.items").isEmpty());
+    }
+
+    @Test
+    @Transactional
+    @DisplayName("상세는 최신 version 분석과 축 평가를 함께 반환한다")
+    void returnsLatestAnalysisWithAxes() throws Exception {
+        Block block = saveBlock("분석이 있는 블록");
+        saveAnalysis(block, 1, new BigDecimal("10.00"), new BigDecimal("0.50"));
+        BlockAnalysis latest = blockAnalysisRepository.save(new BlockAnalysis(
+                block,
+                4,
+                new BigDecimal("54.76"),
+                new BigDecimal("0.70"),
+                null,
+                JsonNodeFactory.instance.arrayNode(),
+                JsonNodeFactory.instance.arrayNode(),
+                Instant.parse("2026-09-12T13:15:06Z")));
+        blockAxisAssessmentRepository.save(new BlockAxisAssessment(
+                latest, AxisType.PAIN, (short) 2, AssessmentStatus.SUPPORTED, "제3자 독립 출처 1곳"));
+        blockAxisAssessmentRepository.save(new BlockAxisAssessment(
+                latest, AxisType.COMMITMENT, null, AssessmentStatus.UNASSESSED, null));
+
+        mockMvc.perform(get("/api/blocks/{blockId}", block.getId())
+                        .header(HttpHeaders.AUTHORIZATION, bearer()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.analysis.version").value(4))
+                .andExpect(jsonPath("$.data.analysis.scoreStatus").value("PARTIAL"))
+                .andExpect(jsonPath("$.data.analysis.lgConnection").doesNotExist())
+                .andExpect(jsonPath("$.data.analysis.axes.length()").value(2))
+                .andExpect(jsonPath("$.data.analysis.axes[?(@.axis == 'COMMITMENT')].score")
+                        .value(org.hamcrest.Matchers.hasItem(org.hamcrest.Matchers.nullValue())))
+                .andExpect(jsonPath("$.data.analysis.axes[?(@.axis == 'COMMITMENT')].status")
+                        .value("UNASSESSED"));
     }
 
     private String bearer() {
