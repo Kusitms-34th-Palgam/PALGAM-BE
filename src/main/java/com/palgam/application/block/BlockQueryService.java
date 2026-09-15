@@ -171,6 +171,7 @@ public class BlockQueryService {
         }
         List<AxisAssessmentResponse> axes = blockAxisAssessmentRepository
                 .findByBlockAnalysisIdOrderByAxisAsc(analysis.getId()).stream()
+                .sorted(java.util.Comparator.comparing(assessment -> assessment.getAxis().ordinal()))
                 .map(AxisAssessmentResponse::from)
                 .toList();
 
@@ -181,10 +182,10 @@ public class BlockQueryService {
                 analysis.getOverallScore(),
                 analysis.getCoverage(),
                 ScoreStatus.of(analysis.getOverallScore(), analysis.getCoverage()),
-                analysis.getLgConnection(),
+                JsonNodes.toPlainValue(analysis.getLgConnection()),
                 axes,
-                analysis.getWhyTrending(),
-                analysis.getCompetitorStartup());
+                JsonNodes.toPlainValue(analysis.getWhyTrending()),
+                JsonNodes.toPlainValue(analysis.getCompetitorStartup()));
     }
 
     private BlockSummaryResponse toSummary(Block block,
