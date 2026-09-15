@@ -26,6 +26,7 @@ body:
     id: scope
     attributes:
       label: 범위
+      description: 이 기능에 포함되는 작업 체크리스트. Sub-Issue로 쪼개지 않고 여기서 관리한다. 각 항목은 PR 안의 원자적 커밋 단위가 된다.
       value: |
         - [ ] 작업 내용 1
         - [ ] 작업 내용 2
@@ -36,7 +37,7 @@ body:
     id: acceptance
     attributes:
       label: 완료 조건
-      description: 기능 전체의 Acceptance Criteria. 하위 작업 완료만으로는 종료하지 않는다.
+      description: 기능 전체의 Acceptance Criteria. 범위 체크리스트를 다 채워도 이 조건을 충족하지 못하면 Issue를 닫지 않는다.
       value: |
         - [ ] 기능 동작 확인
         - [ ] 검증 완료

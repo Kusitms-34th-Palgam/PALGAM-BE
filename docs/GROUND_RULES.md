@@ -201,12 +201,12 @@ dev    개발 통합 브랜치
 
 ## 9. 이슈 종료 시점
 
-- Task / Bug Issue는 `dev` Merge와 해당 작업 검증이 끝나면 종료한다.
-- 기본 브랜치 설정상 자동 종료되지 않으면 담당자가 PR 링크를 남기고 직접 종료한다.
-- Feature Issue는 하위 작업 완료뿐 아니라 **기능 전체 Acceptance Criteria 충족 시** 종료한다.
+- Bug Issue는 `dev` Merge와 해당 수정 검증이 끝나면 종료한다.
+- Feature Issue는 PR Merge와 **기능 전체 Acceptance Criteria 충족 시** 종료한다.
+- 자동 종료되지 않으면 담당자가 PR 링크를 남기고 직접 종료한다.
 - 운영 배포 여부는 릴리즈 또는 별도 상태로 관리한다.
 
-`Issue 하나 ≒ PR 하나`는 구현용 Task/Bug 기준이며, 상위 Feature Issue는 예외다.
+Issue는 Feature와 Bug 두 종류만 둔다. `Feature Issue 하나 = 기능 하나 = PR 하나`이며, 쪼개는 단위는 Issue가 아니라 커밋이다.
 
 ---
 
@@ -249,9 +249,9 @@ PRD
  ↓
 Feature Spec
  ↓
-Feature Issue → 담당자 배정 → Sub-Issue
+Feature Issue → 담당자 배정
  ↓
-Branch → 개발 → Test
+Branch → 개발 → Test (세부 작업은 원자적 커밋으로 분리)
  ↓
 PR → PRD/Spec/Decision 영향 확인
  ↓
