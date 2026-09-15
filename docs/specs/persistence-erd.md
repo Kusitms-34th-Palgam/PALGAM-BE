@@ -132,7 +132,8 @@ Python은 고정된 `MegaTrend.code` 목록을 AI 입력에 포함하고, 최대
 
 ### Enum 및 닫힌 목록
 
-- `BusinessDivision`은 실제 코드 목록이 확정될 때까지 Java enum이나 DB CHECK를 추가하지 않고 `VARCHAR(30)`으로 저장한다. `User`·`WeeklyInsight`에서는 NULL을 허용하고, `Block`에서는 필수로 둔다.
+- `BusinessDivision`은 `LIVING_SOLUTION`(리빙솔루션), `KITCHEN_SOLUTION`(키친솔루션), `BUILTIN_COOKING`(빌트인쿠킹), `COMPONENT_SOLUTION`(부품솔루션) 네 코드다. Java enum과 DB CHECK로 이 목록만 허용한다. `User`·`WeeklyInsight`에서는 NULL을 허용하고, `Block`에서는 필수로 둔다.
+- `PARTS_SOLUTION`은 과거 표기이며 새 데이터에 쓰지 않는다. 기존 값은 Flyway가 `COMPONENT_SOLUTION`으로 정규화한다.
 - 나머지 문자열 분류값은 Java enum과 동일한 대문자 문자열을 저장하고 DB CHECK로 값 범위를 고정한다: `relationType`, `BlockAxisAssessment.axis`, `BlockAxisAssessment.status`, `BlockEvidence.sourceType`, `Channel.type`.
 - `MegaTrend`는 AI가 새 이름을 생성하지 않는 닫힌 목록이다. 초기 참조 데이터는 다음 8개를 Flyway로 삽입한다.
 

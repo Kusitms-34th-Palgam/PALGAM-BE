@@ -2,6 +2,7 @@ package com.palgam.api.block.dto;
 
 import com.palgam.domain.analysis.ScoreStatus;
 import com.palgam.domain.collection.RelationType;
+import com.palgam.domain.common.BusinessDivision;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
@@ -16,7 +17,7 @@ public record BlockSummaryResponse(
         Long id,
         String title,
         String summary,
-        String businessDivision,
+        BusinessDivision businessDivision,
         List<MegaTrendResponse> megaTrends,
         RelationType relationType,
         List<String> keywords,

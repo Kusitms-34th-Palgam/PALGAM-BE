@@ -6,6 +6,7 @@ import jakarta.persistence.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.palgam.domain.common.BaseEntity;
+import com.palgam.domain.common.BusinessDivision;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
@@ -26,8 +27,9 @@ public class Block extends BaseEntity {
     @Column(name = "summary", columnDefinition = "text")
     private String summary;
 
+    @Enumerated(EnumType.STRING)
     @Column(name = "business_division", length = 30, nullable = false)
-    private String businessDivision;
+    private BusinessDivision businessDivision;
 
     @Enumerated(EnumType.STRING)
     @Column(name = "relation_type", length = 20)
@@ -40,7 +42,7 @@ public class Block extends BaseEntity {
     public Block(
             String title,
             String summary,
-            String businessDivision,
+            BusinessDivision businessDivision,
             RelationType relationType,
             JsonNode keywords
     ) {

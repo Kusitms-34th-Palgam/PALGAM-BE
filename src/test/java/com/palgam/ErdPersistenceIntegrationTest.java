@@ -8,6 +8,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.palgam.domain.collection.Block;
 import com.palgam.domain.collection.RelationType;
+import com.palgam.domain.common.BusinessDivision;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import javax.sql.DataSource;
@@ -88,7 +89,7 @@ class ErdPersistenceIntegrationTest {
         Block block = new Block(
                 "JPA persistence contract",
                 "representative block",
-                "HE",
+                BusinessDivision.LIVING_SOLUTION,
                 RelationType.INNOVATION,
                 keywords
         );
@@ -137,8 +138,25 @@ class ErdPersistenceIntegrationTest {
                 """,
                 "invalid relation type",
                 "constraint test",
-                "HE",
+                "LIVING_SOLUTION",
                 "NOT_A_RELATION",
+                "[]",
+                Timestamp.from(Instant.now()),
+                Timestamp.from(Instant.now())
+        )).isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    @Test
+    @Transactional
+    @DisplayName("사업부는 확정된 네 코드만 저장한다")
+    void rejectsUnknownBusinessDivision() {
+        assertThatThrownBy(() -> jdbcTemplate.update(
+                """
+                insert into block (title, business_division, keywords, created_at, updated_at)
+                values (?, ?, cast(? as jsonb), ?, ?)
+                """,
+                "invalid business division",
+                "HE",
                 "[]",
                 Timestamp.from(Instant.now()),
                 Timestamp.from(Instant.now())
@@ -326,7 +344,7 @@ class ErdPersistenceIntegrationTest {
                 """,
                 title,
                 "constraint fixture",
-                "HE",
+                "LIVING_SOLUTION",
                 relationType,
                 "[]",
                 Timestamp.from(Instant.now()),
@@ -344,7 +362,7 @@ class ErdPersistenceIntegrationTest {
                 """,
                 title,
                 "pipeline fixture",
-                "리빙솔루션",
+                "LIVING_SOLUTION",
                 "[]",
                 externalKey,
                 Timestamp.from(Instant.now()),

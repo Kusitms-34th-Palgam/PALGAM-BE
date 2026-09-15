@@ -349,14 +349,14 @@
 
 ### `businessDivision` 코드
 
-파이프라인이 저장하는 값은 아래 4개다. 최종 확정은 이슈 #14에서 한다.
+파이프라인과 API는 아래 4개 코드만 사용한다.
 
 | 코드 | 의미 |
 |---|---|
 | `LIVING_SOLUTION` | 생활 솔루션 |
 | `KITCHEN_SOLUTION` | 주방 솔루션 |
 | `BUILTIN_COOKING` | 빌트인 조리 |
-| `PARTS_SOLUTION` | 부품 솔루션 |
+| `COMPONENT_SOLUTION` | 부품 솔루션 |
 
 ### 목록 안내 문구
 
@@ -406,7 +406,7 @@ PALGAM-AI 파이프라인과 아래를 확정했다. 변경하려면 양쪽 합�
 - `competitorStartup`은 현재 전 블록이 빈 배열이다. 화면은 이 섹션이 비는 것을 전제한다.
 - `lgConnection`은 현재 전 블록이 `null`이다. 없을 때 빈 객체를 쓰지 않는다.
 - `overallScore`는 `0`~`100`이며 측정된 축만으로 계산한다. `0.00`은 측정값이고 `null`만 미산출이다.
-- `business_division`은 `LIVING_SOLUTION`/`KITCHEN_SOLUTION`/`BUILTIN_COOKING`/`PARTS_SOLUTION` 4종이다.
+- `business_division`은 `LIVING_SOLUTION`/`KITCHEN_SOLUTION`/`BUILTIN_COOKING`/`COMPONENT_SOLUTION` 4종이다.
 - `relation_type`은 현재 파이프라인이 전부 `NULL`로 저장한다. 개수 조회는 당분간 전부 `UNCLASSIFIED`로 나온다.
 - 분석 `version`은 산식 버전과 1:1이며 현재 `4`다. 조회는 항상 최신 `version`을 쓴다.
 

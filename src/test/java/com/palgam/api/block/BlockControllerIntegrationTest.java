@@ -15,6 +15,7 @@ import com.palgam.domain.analysis.BlockAxisAssessmentRepository;
 import com.palgam.domain.collection.Block;
 import com.palgam.domain.collection.BlockRepository;
 import com.palgam.domain.collection.RelationType;
+import com.palgam.domain.common.BusinessDivision;
 import com.palgam.domain.user.User;
 import com.palgam.domain.user.UserRepository;
 import com.palgam.global.security.JwtProvider;
@@ -59,7 +60,7 @@ class BlockControllerIntegrationTest {
     @BeforeEach
     void seedUser() {
         User user = userRepository.save(new User(
-                "block-test-" + System.nanoTime(), "블록 조회 테스트", null, "LIVING_SOLUTION", "hash"));
+                "block-test-" + System.nanoTime(), "블록 조회 테스트", null, BusinessDivision.LIVING_SOLUTION, "hash"));
         accessToken = jwtProvider.createAccessToken(user.getId());
     }
 
@@ -197,7 +198,7 @@ class BlockControllerIntegrationTest {
         blockRepository.save(new Block(
                 "미분류 블록",
                 "조회 테스트 fixture",
-                "LIVING_SOLUTION",
+                BusinessDivision.LIVING_SOLUTION,
                 null,
                 JsonNodeFactory.instance.arrayNode()));
         saveBlock("혁신 블록");
@@ -338,7 +339,7 @@ class BlockControllerIntegrationTest {
         return blockRepository.save(new Block(
                 title,
                 "조회 테스트 fixture",
-                "LIVING_SOLUTION",
+                BusinessDivision.LIVING_SOLUTION,
                 RelationType.INNOVATION,
                 JsonNodeFactory.instance.arrayNode().add("키워드")));
     }
