@@ -8,6 +8,8 @@
 - 세 엔드포인트 모두 **인증이 필요하다.** `SecurityConfig`의 `permitAll` 목록에 포함하지 않는다.
 - Python 파이프라인이 저장한 `block`, `block_analysis`, `block_axis_assessment`, `block_mega_trend`를 조회만 한다. Spring은 수집·분석을 수행하지 않는다.
 - `overallScore`는 Block의 **최신 `version`** `block_analysis` 값이다. 분석 이력이 없으면 `null`이며 `scoreStatus`가 `PENDING`이다.
+- **`overallScore`가 `0.00`인 것과 `null`인 것은 다르다.** `0.00`은 측정된 값이고 `null`만 미산출이다. `score == null || score == 0` 같은 falsy 검사로 묶지 않는다.
+- 점수는 **측정된 축만으로 계산한 부분 점수일 수 있다.** `coverage`가 계산에 포함된 축 가중치의 합(0.00~1.00)이며, `scoreStatus`가 이를 `PARTIAL`/`SCORED`로 구분한다.
 - `relationType`이 `null`인 Block은 미분류다. 목록에서는 `null`로 내려가고, 개수 집계에서는 `UNCLASSIFIED`로 센다.
 - `bookmarked`, `commentCount`는 로그인 사용자 기준이다. 소유자 판단은 인증 컨텍스트로 하며 요청에서 `userId`를 받지 않는다.
 - 시각은 ISO-8601 UTC 문자열로 반환한다.
@@ -60,15 +62,16 @@
 | items[].megaTrends[].name | `string` | 메가 트렌드명 |
 | items[].relationType | `string \| null` | 연관성 유형. 미분류면 `null` |
 | items[].keywords | `string[]` | 키워드 목록 |
-| items[].overallScore | `number \| null` | 최신 분석의 종합 점수. 분석 전이면 `null` |
-| items[].scoreStatus | `string` | 점수 상태. `PENDING` / `SCORED` |
+| items[].overallScore | `number \| null` | 최신 분석의 종합 점수. `0`~`100`. 미산출이면 `null` |
+| items[].coverage | `number \| null` | 점수 계산에 포함된 축 가중치의 합. `0.00`~`1.00`. 점수가 `null`이면 `null` |
+| items[].scoreStatus | `string` | 점수 상태. `PENDING` / `PARTIAL` / `SCORED` |
 | items[].bookmarked | `boolean` | 로그인 사용자의 북마크 여부 |
 | items[].commentCount | `number` | 댓글 수 |
 | items[].analyzedAt | `string \| null` | 최신 분석 완료 일시. 분석 전이면 `null` |
 | totalCount | `number` | 전체 블록 수 |
 | page | `number` | 현재 페이지 번호 |
 | size | `number` | 페이지당 조회 건수 |
-| assessmentNotice | `string \| null` | 목록 수준 안내 문구. 안내가 없으면 `null` |
+| assessmentNotice | `string \| null` | 목록 수준 안내 문구. 조건은 아래 "목록 안내 문구" 참고. 해당 없으면 `null` |
 
 - mock data
 
@@ -81,14 +84,15 @@
           "id": 101,
           "title": "로봇팔을 탑재한 로봇청소기 — Roborock Saros Z70",
           "summary": "로봇팔로 물체를 옮기는 청소 기능을 조사한 후보입니다.",
-          "businessDivision": "LIVING",
+          "businessDivision": "LIVING_SOLUTION",
           "megaTrends": [
             { "code": "SMART_HOME", "name": "스마트홈·자동화" }
           ],
           "relationType": "INNOVATION",
           "keywords": ["로봇청소기", "로봇팔", "Saros Z70"],
-          "overallScore": 82,
-          "scoreStatus": "SCORED",
+          "overallScore": 54.76,
+          "coverage": 0.7,
+          "scoreStatus": "PARTIAL",
           "bookmarked": false,
           "commentCount": 0,
           "analyzedAt": "2026-09-14T03:30:00Z"
@@ -97,7 +101,7 @@
       "totalCount": 1,
       "page": 0,
       "size": 20,
-      "assessmentNotice": null
+      "assessmentNotice": "현재 점수는 일부 축만 측정한 조사 우선순위입니다. 완결된 사업성 점수가 아닙니다."
     }
   }
   ```
@@ -206,8 +210,9 @@
 | megaTrends | `MegaTrend[]` | 연결된 메가 트렌드 목록 |
 | relationType | `string \| null` | 연관성 유형 |
 | keywords | `string[]` | 키워드 목록 |
-| overallScore | `number \| null` | 종합 점수 |
-| scoreStatus | `string` | 점수 상태. `PENDING` / `SCORED` |
+| overallScore | `number \| null` | 종합 점수. `0`~`100` |
+| coverage | `number \| null` | 점수 계산에 포함된 축 가중치의 합 |
+| scoreStatus | `string` | 점수 상태. `PENDING` / `PARTIAL` / `SCORED` |
 | bookmarked | `boolean` | 로그인 사용자의 북마크 여부 |
 | commentCount | `number` | 댓글 수 |
 | analysis | `Analysis \| null` | 최신 분석 정보. 분석 이력이 없으면 `null` |
@@ -215,9 +220,10 @@
 | analysis.version | `number` | 분석 버전 |
 | analysis.analyzedAt | `string` | 분석 완료 일시 |
 | analysis.overallScore | `number \| null` | 해당 분석의 종합 점수 |
+| analysis.coverage | `number \| null` | 점수 계산에 포함된 축 가중치의 합 |
 | analysis.scoreStatus | `string` | 점수 상태 |
-| analysis.lgConnection | `LgConnection \| null` | LG 관점 판단 결과 |
-| analysis.lgConnection.type | `string` | 판단 배지. 값 목록 확정 필요 |
+| analysis.lgConnection | `LgConnection \| null` | LG 관점 판단 결과. 아직 판단하지 않았으면 `null`. **빈 객체를 쓰지 않는다** |
+| analysis.lgConnection.type | `string` | 기회·위협 판단 배지. `relationType`과 **다른 개념**이다. 값 목록 확정 필요 |
 | analysis.lgConnection.ownedTechnologies | `string[]` | 보유 기술 설명 목록 |
 | analysis.lgConnection.ownedProducts | `string[]` | 보유 제품 유무 설명 목록 |
 | analysis.axes | `Axis[]` | 5축 평가 목록 |
@@ -225,10 +231,10 @@
 | analysis.axes[].score | `number \| null` | 축별 점수. `1`~`4`. 근거 부족이면 `null` |
 | analysis.axes[].status | `string` | 근거 상태. `UNASSESSED` / `INSUFFICIENT` / `SUPPORTED` / `MIXED` / `COUNTER_ONLY` |
 | analysis.axes[].rationale | `string \| null` | 평가 근거 |
-| analysis.whyTrending | `Evidence[]` | 트렌드 주목 근거 목록. 없으면 빈 배열 |
+| analysis.whyTrending | `Evidence[]` | 트렌드 주목 근거 목록. **판정된 축마다 1개**이며 블록당 2~4개. 없으면 빈 배열 |
 | analysis.whyTrending[].text | `string` | 근거 설명 |
-| analysis.whyTrending[].sourceUrl | `string \| null` | 출처 URL |
-| analysis.competitorStartup | `Evidence[]` | 경쟁사·스타트업 동향 목록. 없으면 빈 배열 |
+| analysis.whyTrending[].sourceUrl | `string \| null` | 출처 URL. 여러 근거를 종합한 서술이면 `null` |
+| analysis.competitorStartup | `Evidence[]` | 경쟁사·스타트업 동향 목록. **현재 파이프라인은 전부 빈 배열을 저장한다** |
 | analysis.competitorStartup[].text | `string` | 동향 설명 |
 | analysis.competitorStartup[].sourceUrl | `string \| null` | 출처 URL |
 | comments | `Comments` | 댓글 정보 |
@@ -244,22 +250,24 @@
       "id": 101,
       "title": "로봇팔을 탑재한 로봇청소기 — Roborock Saros Z70",
       "summary": "로봇팔로 물체를 옮기는 청소 기능을 조사한 후보입니다.",
-      "businessDivision": "LIVING",
+      "businessDivision": "LIVING_SOLUTION",
       "megaTrends": [
         { "code": "SMART_HOME", "name": "스마트홈·자동화" }
       ],
       "relationType": "INNOVATION",
       "keywords": ["로봇청소기", "로봇팔", "Saros Z70"],
-      "overallScore": 82,
-      "scoreStatus": "SCORED",
+      "overallScore": 54.76,
+      "coverage": 0.7,
+      "scoreStatus": "PARTIAL",
       "bookmarked": false,
       "commentCount": 0,
       "analysis": {
         "id": 1101,
-        "version": 1,
+        "version": 4,
         "analyzedAt": "2026-09-12T13:15:06Z",
-        "overallScore": 82,
-        "scoreStatus": "SCORED",
+        "overallScore": 54.76,
+        "coverage": 0.7,
+        "scoreStatus": "PARTIAL",
         "lgConnection": {
           "type": "OPPORTUNITY",
           "ownedTechnologies": [
@@ -308,15 +316,50 @@
 
 | 필드 | 의미 |
 |---|---|
-| `overallScore = null` | 아직 분석되지 않음. 0점이 아니다 |
-| `scoreStatus = PENDING` | 최신 분석이 없거나 점수가 산출되지 않음. `overallScore`는 `null`이다 |
-| `scoreStatus = SCORED` | 최신 분석에 점수가 있음 |
+| `overallScore = null` | 점수를 산출하지 않음. Pain 축이 미판정이거나 Technology 축이 반증만인 경우 |
+| `overallScore = 0.00` | **측정된 값이다.** 제조사 주장만 확인된 상태이며 `null`과 다르다 |
+| `scoreStatus = PENDING` | 최신 분석이 없거나 `overallScore`가 `null` |
+| `scoreStatus = PARTIAL` | 점수가 있고 `coverage < 1.00`. 일부 축만 측정한 부분 점수다 |
+| `scoreStatus = SCORED` | 점수가 있고 `coverage = 1.00`. 5축이 모두 측정됨 |
+| `coverage` | 점수 계산에 포함된 축 가중치의 합. 미측정 축은 0으로 치환하지 않고 분자·분모 양쪽에서 제외한다 |
 | `relationType = null` | 연관성 미분류. 개수 조회에서는 `UNCLASSIFIED`로 집계한다 |
 | `axes[].score = null` | 근거 부족. 그 이유는 `status`가 구분한다 |
 | `analysis = null` | 분석 이력이 없는 블록. 오류가 아니다 |
 | `whyTrending = []` | 근거가 수집되지 않음. `null`과 구분한다 |
+| `lgConnection = null` | 아직 판단하지 않음. 빈 객체는 "판단했으나 내용 없음"이라 의미가 다르므로 쓰지 않는다 |
 | `totalCount` (목록) | 전체 블록 수. 현재 페이지 건수가 아니다 |
 | `totalCount` (개수 조회) | `UNCLASSIFIED`를 포함한 전체 블록 수. `counts`의 합과 같다 |
+
+### `businessDivision` 코드
+
+파이프라인이 저장하는 값은 아래 4개다. 최종 확정은 이슈 #14에서 한다.
+
+| 코드 | 의미 |
+|---|---|
+| `LIVING_SOLUTION` | 생활 솔루션 |
+| `KITCHEN_SOLUTION` | 주방 솔루션 |
+| `BUILTIN_COOKING` | 빌트인 조리 |
+| `PARTS_SOLUTION` | 부품 솔루션 |
+
+### 목록 안내 문구
+
+`assessmentNotice`는 아래 조건을 순서대로 검사해 **가장 먼저 걸리는 하나**를 반환한다. 해당 없으면 `null`이다.
+
+| 순서 | 조건 | 문구 |
+|---|---|---|
+| 1 | 목록의 모든 블록이 `coverage < 1.00` | 현재 점수는 일부 축만 측정한 조사 우선순위입니다. 완결된 사업성 점수가 아닙니다. |
+| 2 | 특정 축이 전 블록에서 미측정 | {축} 축은 아직 근거를 수집하지 못했습니다. |
+| 3 | `overallScore`가 `null`인 블록이 전체의 30% 이상 | 일부 블록은 Pain 근거가 없어 점수를 산출하지 않았습니다. |
+
+## 스키마 변경
+
+이 기능은 Flyway 마이그레이션 1건을 포함한다. `persistence-erd.md`를 같은 PR에서 갱신한다.
+
+| 테이블 | 컬럼 | 정의 |
+|---|---|---|
+| `block_analysis` | `coverage` | `NUMERIC(3,2)` NULL, `0.00`~`1.00` CHECK. 점수 계산에 포함된 축 가중치의 합 |
+
+`coverage` 없이는 부분 점수와 완결 점수를 구분할 수 없어 화면이 부분 점수를 완결된 사업성 점수로 표시하게 된다.
 
 ## 예외 처리
 
@@ -324,6 +367,7 @@
 |---|---|
 | 결과 0건 | 200. `items: []`, `totalCount: 0` |
 | 분석 이력 없는 블록 상세 | 200. `analysis: null`, `scoreStatus: "PENDING"` |
+| `lgConnection`이 아직 없음 | 200. `analysis.lgConnection: null` |
 | 댓글 없는 블록 | 200. `comments.items: []`, `comments.totalCount: 0` |
 | 존재하지 않는 `blockId` | 404 `BLOCK_001` |
 | `page`·`size` 값이 유효 범위를 벗어남 | 400 `COMMON_001` |
@@ -337,25 +381,37 @@
 | 401 | `AUTH_002` | 인증이 필요하거나 토큰이 유효하지 않음 |
 | 404 | `BLOCK_001` | 요청한 블록이 존재하지 않음 |
 
+## 파이프라인과 합의된 사항
+
+PALGAM-AI 파이프라인과 아래를 확정했다. 변경하려면 양쪽 합의가 필요하다.
+
+- `whyTrending`·`competitorStartup`은 `[{ text, sourceUrl }]` 배열이다. `sourceUrl`은 nullable이다.
+- `competitorStartup`은 현재 전 블록이 빈 배열이다. 화면은 이 섹션이 비는 것을 전제한다.
+- `lgConnection`은 현재 전 블록이 `null`이다. 없을 때 빈 객체를 쓰지 않는다.
+- `overallScore`는 `0`~`100`이며 측정된 축만으로 계산한다. `0.00`은 측정값이고 `null`만 미산출이다.
+- `business_division`은 `LIVING_SOLUTION`/`KITCHEN_SOLUTION`/`BUILTIN_COOKING`/`PARTS_SOLUTION` 4종이다.
+- `relation_type`은 현재 파이프라인이 전부 `NULL`로 저장한다. 개수 조회는 당분간 전부 `UNCLASSIFIED`로 나온다.
+- 분석 `version`은 산식 버전과 1:1이며 현재 `4`다. 조회는 항상 최신 `version`을 쓴다.
+
 ## 확정 필요
 
 구현 전에 결론이 필요한 항목이다. 임의로 정하지 않는다.
 
-1. **`assessmentNotice`의 의미와 값** — 목록 응답 필드로 정의되어 있으나 어떤 조건에서 어떤 문구가 내려가는지 정해지지 않았다.
-2. **`businessDivision` 코드 목록** — mock의 `LIVING`처럼 코드 체계로 쓰이지만, `persistence-erd.md`는 코드 목록이 확정될 때까지 `VARCHAR(30)`으로 두고 enum·CHECK를 추가하지 않기로 했다. **이슈 #14에서 확정한다.** 그 결과를 따른다.
-3. **`lgConnection.type` 값 목록** — `OPPORTUNITY` 외 허용값과 판단 기준.
-4. **`whyTrending`·`competitorStartup` JSON 구조** — `{ text, sourceUrl }` 형태를 Python 파이프라인 저장 계약으로 확정해야 한다. 현재 DB에는 구조 제약 없는 JSONB 배열이다.
-5. **`comments.items` 요소 구조** — 작성자·내용·시각 필드와 조회 건수 상한. 별도 댓글 Spec으로 분리할지 함께 정한다.
-6. **목록 정렬 기준과 필터** — 현재 계약에는 `page`·`size`만 있다. 기능명세서 [1.3.x], [1.4.1]의 사업부·연관성·검색 필터와 정렬은 후속 범위로 분리한다.
+1. **`lgConnection.type` 값 목록** — 기능명세서 [3.2.1]의 "기회/위협 등 판단 배지"에 해당하며, 같은 문서에서 배지 기준이 미확정(🔶OPEN)이다. `relationType`(`FUTURE`/`INNOVATION`/`STABLE`/`EXPANSION`)과 **다른 축의 판단**이므로 어휘가 겹치지 않아야 한다.
+2. **`business_division` NULL 허용 여부** — 파이프라인에 사업 영역이 확정되지 않은 시드가 3건 있고, 현재 컬럼이 `NOT NULL`이라 적재에서 제외되고 있다. 이슈 #14에서 코드 목록과 함께 정한다.
+3. **`comments.items` 요소 구조** — 작성자·내용·시각 필드와 조회 건수 상한. 별도 댓글 Spec으로 분리할지 함께 정한다.
+4. **목록 정렬 기준과 필터** — 현재 계약에는 `page`·`size`만 있다. 기능명세서 [1.3.x], [1.4.1]의 사업부·연관성·검색 필터와 정렬은 후속 범위로 분리한다.
 
 ## Acceptance Criteria
 
-- [ ] `GET /blocks`가 `page`·`size` 기본값 `0`·`20`으로 동작하고 `totalCount`가 전체 블록 수를 반환한다.
+- [ ] `GET /api/blocks`가 `page`·`size` 기본값 `0`·`20`으로 동작하고 `totalCount`가 전체 블록 수를 반환한다.
 - [ ] 각 블록의 `overallScore`·`analyzedAt`은 해당 블록의 최신 `version` 분석만 사용한다.
 - [ ] 분석이 없는 블록은 `scoreStatus: "PENDING"`, `overallScore: null`로 반환된다.
-- [ ] `GET /blocks/counts`가 5개 유형을 모두 반환하고, 0건 유형도 생략하지 않으며, `counts`의 합이 `totalCount`와 같다.
+- [ ] `overallScore`가 `0.00`인 블록이 `PENDING`이 아니라 점수 있는 상태로 반환된다.
+- [ ] `coverage < 1.00`이면 `PARTIAL`, `= 1.00`이면 `SCORED`로 반환된다.
+- [ ] `GET /api/blocks/counts`가 5개 유형을 모두 반환하고, 0건 유형도 생략하지 않으며, `counts`의 합이 `totalCount`와 같다.
 - [ ] `relationType`이 `null`인 블록이 `UNCLASSIFIED`로만 집계된다.
-- [ ] `GET /blocks/{blockId}`가 최신 분석·5축 평가·근거·댓글 정보를 함께 반환한다.
+- [ ] `GET /api/blocks/{blockId}`가 최신 분석·5축 평가·근거·댓글 정보를 함께 반환한다.
 - [ ] 분석·댓글이 없어도 200으로 응답하며 `null`과 빈 배열이 구분된다.
 - [ ] 존재하지 않는 `blockId`는 404 `BLOCK_001`을 반환한다.
 - [ ] 위 동작이 DB fixture 기반 테스트로 검증되며 Python 파이프라인·외부 API·AI 호출 없이 통과한다.
