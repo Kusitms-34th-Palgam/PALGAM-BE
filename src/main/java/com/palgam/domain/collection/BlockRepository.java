@@ -10,10 +10,24 @@ import java.util.List;
 public interface BlockRepository extends JpaRepository<Block, Long> {
 
     /**
-     * 정렬 기준은 아직 확정되지 않았다(docs/specs/blocks-api.md "확정 필요").
-     * 다만 페이지가 겹치거나 빠지지 않으려면 결정적 순서가 필요하므로 {@code id} 내림차순을 쓴다.
+     * 최신 분석의 종합 점수 내림차순. 점수가 아직 없는 Block은 마지막에 두고, 같은 점수는
+     * {@code id} 내림차순으로 고정해 페이지 경계가 흔들리지 않게 한다.
      */
-    Page<Block> findAllByOrderByIdDesc(Pageable pageable);
+    @Query(
+            value = """
+                    select b from Block b
+                    left join BlockAnalysis ba on ba.block = b
+                      and ba.version = (
+                          select max(latest.version) from BlockAnalysis latest
+                          where latest.block = b
+                      )
+                    order by
+                      case when ba.overallScore is null then 1 else 0 end asc,
+                      ba.overallScore desc,
+                      b.id desc
+                    """,
+            countQuery = "select count(b) from Block b")
+    Page<Block> findAllOrderByLatestOverallScoreDesc(Pageable pageable);
 
     /**
      * 연관성 유형별 Block 수. 해당 Block이 하나도 없는 유형은 행 자체가 나오지 않으므로

@@ -30,7 +30,7 @@
 | page | `number` | N | 페이지 번호. 0부터 시작하며 기본값 `0` |
 | size | `number` | N | 페이지당 조회 건수. 기본값 `20`, 최대 `100` |
 
-정렬 기준이 확정되기 전까지 `id` 내림차순으로 고정한다. 페이지가 겹치거나 빠지지 않으려면 결정적 순서가 필요하다.
+기본 정렬은 최신 분석의 `overallScore` **내림차순**이다. `overallScore`가 `null`인 미산출 블록은 마지막에 둔다. 같은 점수는 `id` 내림차순으로 정렬한다. 페이지가 겹치거나 빠지지 않도록 이 순서를 고정한다.
 
 ### 3. Path Params
 
@@ -98,9 +98,24 @@
           "bookmarked": false,
           "commentCount": 0,
           "analyzedAt": "2026-09-14T03:30:00Z"
+        },
+        {
+          "id": 99,
+          "title": "분석 대기 중인 블록",
+          "summary": "아직 분석 결과가 저장되지 않았습니다.",
+          "businessDivision": "LIVING_SOLUTION",
+          "megaTrends": [],
+          "relationType": null,
+          "keywords": ["분석 대기"],
+          "overallScore": null,
+          "coverage": null,
+          "scoreStatus": "PENDING",
+          "bookmarked": false,
+          "commentCount": 0,
+          "analyzedAt": null
         }
       ],
-      "totalCount": 1,
+      "totalCount": 2,
       "page": 0,
       "size": 20,
       "assessmentNotice": "현재 점수는 일부 축만 측정한 조사 우선순위입니다. 완결된 사업성 점수가 아닙니다."

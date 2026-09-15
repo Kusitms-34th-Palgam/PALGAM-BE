@@ -161,6 +161,25 @@ class BlockControllerIntegrationTest {
 
     @Test
     @Transactional
+    @DisplayName("목록은 최신 overallScore 내림차순이며 미산출 점수는 마지막에 둔다")
+    void ordersByLatestOverallScoreDescendingWithPendingLast() throws Exception {
+        Block highScore = saveBlock("높은 점수 블록");
+        saveAnalysis(highScore, 1, new BigDecimal("88.00"), BigDecimal.ONE);
+        Block lowScore = saveBlock("낮은 점수 블록");
+        saveAnalysis(lowScore, 1, new BigDecimal("12.00"), BigDecimal.ONE);
+        Block pending = saveBlock("분석 대기 블록");
+
+        mockMvc.perform(get("/api/blocks")
+                        .param("size", "3")
+                        .header(HttpHeaders.AUTHORIZATION, bearer()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items[0].id").value(highScore.getId()))
+                .andExpect(jsonPath("$.data.items[1].id").value(lowScore.getId()))
+                .andExpect(jsonPath("$.data.items[2].id").value(pending.getId()));
+    }
+
+    @Test
+    @Transactional
     @DisplayName("개수 조회는 0건 유형도 생략하지 않고 5개 유형을 모두 반환한다")
     void returnsEveryRelationTypeIncludingZero() throws Exception {
         mockMvc.perform(get("/api/blocks/counts").header(HttpHeaders.AUTHORIZATION, bearer()))

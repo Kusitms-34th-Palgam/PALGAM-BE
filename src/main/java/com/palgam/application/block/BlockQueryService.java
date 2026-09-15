@@ -77,7 +77,7 @@ public class BlockQueryService {
     }
 
     public BlockListResponse findBlocks(Long userId, int page, int size) {
-        Page<Block> blocks = blockRepository.findAllByOrderByIdDesc(PageRequest.of(page, size));
+        Page<Block> blocks = blockRepository.findAllOrderByLatestOverallScoreDesc(PageRequest.of(page, size));
         List<Long> blockIds = blocks.getContent().stream().map(Block::getId).toList();
 
         Map<Long, BlockAnalysis> latestAnalyses = latestAnalysesByBlockId(blockIds);
