@@ -12,13 +12,18 @@ import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
+import org.springframework.security.authentication.AnonymousAuthenticationToken;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 /**
- * 요청 하나마다 traceId / eventId / clientIp를 MDC에 넣고 시작·종료를 기록한다.
+ * 요청 하나마다 traceId / eventId / clientIp / memberId를 MDC에 넣고 시작·종료를 기록한다.
  *
- * <p>인증 주체(memberId)는 Spring Security 도입 시 추가한다.
+ * <p>memberId는 SecurityContextHolder에서 꺼낸다. Spring Security의 인증 필터체인
+ * (JwtAuthenticationFilter 포함)은 이 필터보다 먼저 실행되므로 이 시점엔 인증이 이미
+ * 끝나 있다 — FilterOrderIntegrationTest에서 실제 요청으로 검증했다.
  */
 @Component
 public class MdcLoggingFilter extends OncePerRequestFilter {
@@ -29,6 +34,8 @@ public class MdcLoggingFilter extends OncePerRequestFilter {
             "X-Forwarded-For",
             "X-Real-IP"
     );
+
+    private static final String GUEST_MEMBER_ID = "guest";
 
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
@@ -42,15 +49,17 @@ public class MdcLoggingFilter extends OncePerRequestFilter {
                                     FilterChain chain) throws ServletException, IOException {
         long startedAt = System.currentTimeMillis();
         String clientIp = clientIp(request);
+        String memberId = currentMemberId();
         Throwable thrown = null;
 
         MDC.put(LoggingUtil.TRACE_ID, UUID.randomUUID().toString());
         MDC.put(LoggingUtil.EVENT_ID, LoggingUtil.generateEventId());
         MDC.put(LoggingUtil.CLIENT_IP, clientIp);
+        MDC.put(LoggingUtil.MEMBER_ID, memberId);
 
         try {
-            log.info("[REQ START] method={} path={} client={}",
-                    request.getMethod(), request.getRequestURI(), clientIp);
+            log.info("[REQ START] method={} path={} client={} member={}",
+                    request.getMethod(), request.getRequestURI(), clientIp, memberId);
             chain.doFilter(request, response);
         } catch (Exception | Error ex) {
             thrown = ex;
@@ -62,8 +71,8 @@ public class MdcLoggingFilter extends OncePerRequestFilter {
                     ? HttpServletResponse.SC_INTERNAL_SERVER_ERROR
                     : response.getStatus();
 
-            String message = "[REQ END] method={} path={} status={} durationMs={} client={}";
-            Object[] args = {request.getMethod(), request.getRequestURI(), status, durationMs, clientIp};
+            String message = "[REQ END] method={} path={} status={} durationMs={} client={} member={}";
+            Object[] args = {request.getMethod(), request.getRequestURI(), status, durationMs, clientIp, memberId};
 
             if (status >= 500) {
                 log.error(message, args);
@@ -77,6 +86,15 @@ public class MdcLoggingFilter extends OncePerRequestFilter {
                 MDC.remove(key);
             }
         }
+    }
+
+    /** 인증되지 않은 요청(비회원, permitAll 경로 포함)은 guest로 구분한다. */
+    private String currentMemberId() {
+        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+        if (authentication == null || authentication instanceof AnonymousAuthenticationToken) {
+            return GUEST_MEMBER_ID;
+        }
+        return String.valueOf(authentication.getPrincipal());
     }
 
     /**

@@ -15,6 +15,12 @@ public enum ErrorCode {
     METHOD_NOT_ALLOWED("COMMON_003", "지원하지 않는 요청 방식입니다.", HttpStatus.METHOD_NOT_ALLOWED),
     RESOURCE_NOT_FOUND("COMMON_004", "요청한 리소스를 찾을 수 없습니다.", HttpStatus.NOT_FOUND),
     INTERNAL_ERROR("COMMON_999", "서버 내부 오류가 발생했습니다.", HttpStatus.INTERNAL_SERVER_ERROR),
+
+    // AUTH
+    LOGIN_FAILED("AUTH_001", "아이디 또는 비밀번호가 올바르지 않습니다.", HttpStatus.UNAUTHORIZED),
+    AUTHENTICATION_REQUIRED("AUTH_002", "인증이 필요합니다.", HttpStatus.UNAUTHORIZED),
+    ACCESS_DENIED("AUTH_003", "접근 권한이 없습니다.", HttpStatus.FORBIDDEN),
+    INVALID_REFRESH_TOKEN("AUTH_004", "로그인 세션이 만료되었습니다. 다시 로그인해주세요.", HttpStatus.UNAUTHORIZED),
     ;
 
     private final String code;

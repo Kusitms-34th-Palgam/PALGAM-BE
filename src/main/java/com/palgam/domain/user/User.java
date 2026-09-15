@@ -32,11 +32,15 @@ public class User extends BaseEntity {
     @Column(name = "last_visited_at")
     private Instant lastVisitedAt;
 
-    public User(String lgUserId, String name, String email, String businessDivision) {
+    @Column(name = "password_hash", length = 100, nullable = false)
+    private String passwordHash;
+
+    public User(String lgUserId, String name, String email, String businessDivision, String passwordHash) {
         this.lgUserId = lgUserId;
         this.name = name;
         this.email = email;
         this.businessDivision = businessDivision;
+        this.passwordHash = passwordHash;
     }
 
     public void updateLastVisitedAt(Instant lastVisitedAt) {

@@ -16,8 +16,9 @@ public final class LoggingUtil {
     public static final String TRACE_ID = "traceId";
     public static final String EVENT_ID = "eventId";
     public static final String CLIENT_IP = "clientIp";
+    public static final String MEMBER_ID = "memberId";
 
-    public static final String[] MDC_KEYS = {TRACE_ID, EVENT_ID, CLIENT_IP};
+    public static final String[] MDC_KEYS = {TRACE_ID, EVENT_ID, CLIENT_IP, MEMBER_ID};
 
     private static final char[] ALPHABET = "ABCDEFGHJKMNPQRSTVWXYZ0123456789".toCharArray();
     private static final int EVENT_ID_LENGTH = 8;
