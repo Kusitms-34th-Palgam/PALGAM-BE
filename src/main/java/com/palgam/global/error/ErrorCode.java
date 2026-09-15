@@ -21,6 +21,9 @@ public enum ErrorCode {
     AUTHENTICATION_REQUIRED("AUTH_002", "인증이 필요합니다.", HttpStatus.UNAUTHORIZED),
     ACCESS_DENIED("AUTH_003", "접근 권한이 없습니다.", HttpStatus.FORBIDDEN),
     INVALID_REFRESH_TOKEN("AUTH_004", "로그인 세션이 만료되었습니다. 다시 로그인해주세요.", HttpStatus.UNAUTHORIZED),
+
+    // BLOCK
+    BLOCK_NOT_FOUND("BLOCK_001", "요청한 블록을 찾을 수 없습니다.", HttpStatus.NOT_FOUND),
     ;
 
     private final String code;
