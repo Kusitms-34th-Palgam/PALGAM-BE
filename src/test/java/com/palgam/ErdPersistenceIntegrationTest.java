@@ -184,7 +184,7 @@ class ErdPersistenceIntegrationTest {
 
     @Test
     @Transactional
-    @DisplayName("Channel 참조 데이터는 Flyway가 소유한 18개 code·name·type 고정 목록이다")
+    @DisplayName("Channel 참조 데이터는 Flyway가 소유한 19개 code·name·type 고정 목록이다")
     void channelReferenceDataIsAFixedList() {
         List<String> channels = jdbcTemplate.queryForList(
                 "select code || '|' || name || '|' || type from channel",
@@ -205,6 +205,7 @@ class ErdPersistenceIntegrationTest {
                 "apple_app_store|앱스토어|COMMERCE",
                 "arxiv|arXiv|NEWS",
                 "web_article|웹 아티클|NEWS",
+                "naver_news|네이버 뉴스|NEWS",
                 "wadiz|와디즈|CROWDFUNDING",
                 "kickstarter|킥스타터|CROWDFUNDING",
                 "ces_innovation_award|CES 혁신상|AWARD",
