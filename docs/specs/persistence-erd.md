@@ -103,6 +103,7 @@ Python은 고정된 `MegaTrend.code` 목록을 AI 입력에 포함하고, 최대
 | `positioning_map` | `id` | `BIGINT` PK, DB identity |
 |  | `user_id` | `BIGINT` FK → `users.id` |
 |  | `name` | `VARCHAR(100)` |
+|  | `coordinate_formula_version` | `VARCHAR(100)` NULL, 저장 당시 좌표 산식 버전. NULL은 버전을 알 수 없는 과거 맵 |
 |  | `created_at`, `updated_at` | `TIMESTAMPTZ` |
 | `positioning_map_block` | `id` | `BIGINT` PK, DB identity |
 |  | `positioning_map_id` | `BIGINT` FK → `positioning_map.id` |
