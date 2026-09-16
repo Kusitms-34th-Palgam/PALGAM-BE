@@ -2,6 +2,8 @@ package com.palgam.application.block;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * JSONB 컬럼 값을 응답에 실을 수 있는 형태로 바꾼다.
@@ -28,5 +30,20 @@ public final class JsonNodes {
             return null;
         }
         return MAPPER.convertValue(node, Object.class);
+    }
+
+    /**
+     * JSONB 문자열 배열을 {@code List<String>}으로 바꾼다. 배열이 아니면 빈 목록으로 본다.
+     *
+     * <p>{@code keywords}처럼 배열이 계약인 필드를 읽는 쪽마다 같은 변환을 다시 쓰지 않도록
+     * 여기에 둔다.</p>
+     */
+    public static List<String> toStringList(JsonNode node) {
+        if (node == null || !node.isArray()) {
+            return List.of();
+        }
+        List<String> values = new ArrayList<>(node.size());
+        node.forEach(element -> values.add(element.asText()));
+        return values;
     }
 }

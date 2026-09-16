@@ -24,6 +24,11 @@ public enum ErrorCode {
 
     // BLOCK
     BLOCK_NOT_FOUND("BLOCK_001", "요청한 블록을 찾을 수 없습니다.", HttpStatus.NOT_FOUND),
+
+    // POSITIONING MAP
+    POSITIONING_MAP_NOT_FOUND("POSITIONING_MAP_001", "요청한 포지셔닝 맵을 찾을 수 없습니다.", HttpStatus.NOT_FOUND),
+    POSITIONING_MAP_INVALID_SELECTION("POSITIONING_MAP_002", "포지셔닝 맵에 담을 블록 선택이 올바르지 않습니다.", HttpStatus.BAD_REQUEST),
+    POSITIONING_MAP_COORDINATE_UNAVAILABLE("POSITIONING_MAP_003", "좌표를 산출할 수 없는 블록이 포함되어 있습니다.", HttpStatus.BAD_REQUEST),
     ;
 
     private final String code;
