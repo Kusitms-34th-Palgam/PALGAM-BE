@@ -46,4 +46,8 @@ public class User extends BaseEntity {
     public void updateLastVisitedAt(Instant lastVisitedAt) {
         this.lastVisitedAt = lastVisitedAt;
     }
+
+    public void changeBusinessDivision(BusinessDivision businessDivision) {
+        this.businessDivision = businessDivision;
+    }
 }
