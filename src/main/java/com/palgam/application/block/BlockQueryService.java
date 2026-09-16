@@ -256,11 +256,6 @@ public class BlockQueryService {
 
     /** {@code keywords}는 JSONB 문자열 배열이다. 배열이 아니면 빈 목록으로 본다. */
     private List<String> toKeywords(JsonNode keywords) {
-        if (keywords == null || !keywords.isArray()) {
-            return List.of();
-        }
-        List<String> values = new ArrayList<>(keywords.size());
-        keywords.forEach(keyword -> values.add(keyword.asText()));
-        return values;
+        return JsonNodes.toStringList(keywords);
     }
 }
