@@ -110,7 +110,11 @@ CREATE TABLE competitive_observation (
         )
     ),
     -- value가 NULL인 것은 0이 아니라 모름이다. 비수집 상태가 숫자를 갖지 못하게
-    -- 막아야 집계 분모에 0으로 섞이지 않는다. EMPTY만 0이다.
+    -- 막아야 집계 분모에 0으로 섞이지 않는다.
+    --
+    -- COLLECTED도 0을 가질 수 있다. 원문은 잡혔으나 회사 귀속 규칙을 적용한 결과가
+    -- 0건인 관측이 실제로 존재한다. 이는 측정된 0이며 미수집이 아니므로 막지 않는다.
+    -- EMPTY는 질의·기간 기준 0건이다. 둘 다 측정된 0이고, 비수집 상태의 NULL과 다르다.
     CONSTRAINT ck_competitive_observation_value CHECK (
         (status = 'COLLECTED' AND value IS NOT NULL AND value >= 0)
         OR (status = 'EMPTY' AND value = 0)

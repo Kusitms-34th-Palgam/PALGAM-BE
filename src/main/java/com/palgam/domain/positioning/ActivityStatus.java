@@ -9,7 +9,12 @@ package com.palgam.domain.positioning;
  */
 public enum ActivityStatus {
 
-    /** 수집 성공, 1건 이상. */
+    /**
+     * 수집 성공.
+     *
+     * <p>값이 {@code 0}일 수 있다. 원문은 잡혔으나 회사 귀속 규칙을 적용한 결과가 0건인
+     * 경우이며, 이는 측정된 0이지 미수집이 아니다.</p>
+     */
     COLLECTED,
     /** 수집 성공, 정해진 질의·기간에서 0건. */
     EMPTY,

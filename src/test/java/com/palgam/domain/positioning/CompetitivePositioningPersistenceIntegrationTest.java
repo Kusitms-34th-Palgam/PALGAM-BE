@@ -194,8 +194,8 @@ class CompetitivePositioningPersistenceIntegrationTest {
     }
 
     @Test
-    @DisplayName("EMPTY만 0으로 저장되고 ALIAS_UNVERIFIED는 0건과 구분된다")
-    void emptyIsTheOnlyZeroStatus() {
+    @DisplayName("측정된 0과 비수집 NULL이 구분되어 저장된다")
+    void measuredZeroIsNotTheSameAsUnknown() {
         long runId = insertRun("empty-run", "[\"NEWS\"]", "0.35", "1710.7500", WINDOW_END);
         long blockId = insertBlock("3C 0건 시드");
         long lgId = insertCompany("lg-electronics", true);
@@ -212,6 +212,25 @@ class CompetitivePositioningPersistenceIntegrationTest {
         assertThatThrownBy(() -> insertObservation(
                 runId, blockId, lgId, "NEWS", "CATEGORY", 7, "EMPTY", "canonical_url", 9
         )).isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    @Test
+    @DisplayName("귀속 규칙으로 0건이 된 관측은 COLLECTED로 값 0을 보존한다")
+    void collectedKeepsZeroFromAttribution() {
+        long runId = insertRun("attribution-zero-run", "[\"NEWS\"]", "0.35", "1710.7500", WINDOW_END);
+        long blockId = insertBlock("3C 귀속 0건 시드");
+        long companyId = insertCompany("midea", false);
+
+        // 원문은 3건 잡혔으나 이 회사로 귀속된 기사가 0건인 실측 형태다.
+        // 수집은 성공했으므로 EMPTY가 아니라 COLLECTED이며, 값 0은 측정된 0이다.
+        insertObservation(runId, blockId, companyId, "NEWS", "FEATURE", 0, "COLLECTED", "canonical_url", 3);
+
+        CompetitiveObservation observation = observationRepository.findByRunIdAndBlockId(runId, blockId).get(0);
+
+        assertThat(observation.getStatus()).isEqualTo(ActivityStatus.COLLECTED);
+        assertThat(observation.getStatus().hasObservedValue()).isTrue();
+        assertThat(observation.getValue()).isZero();
+        assertThat(observation.getRowCountRaw()).isEqualTo(3);
     }
 
     @Test

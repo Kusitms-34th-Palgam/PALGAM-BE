@@ -235,7 +235,9 @@ Python은 고정된 `MegaTrend.code` 목록을 AI 입력에 포함하고, 최대
 - `web_article`은 특정 플랫폼에 속하지 않는 독립 웹 아티클·블로그 원문을 담는 항목이다. 특정 호스트가 반복해서 쌓이면 별도 마이그레이션으로 전용 코드를 추가한다.
 - `naver_news`는 NAVER 뉴스 검색에서 나온 근거를 담는다. 이 코드가 없어 뉴스 근거를 `web_article`이나 `naver_search`로 대체하면 서로 다른 수집 경로가 한 코드에 섞여 출처를 되짚을 수 없다.
 - 3C 관측 근거는 `competitive_observation_evidence.evidence_type`으로 분류하며 `channel`을 쓰지 않는다. 관측 근거와 Block 근거는 저장 단위가 다르다.
-- 3C 관측 상태(`competitive_observation.status`)에서 `EMPTY`만 0으로 계산한다. 나머지 비수집 상태는 0건이 아니라 **모름**이며 `value`가 `NULL`이다. 집계 분모에 넣지 않는다.
+- 3C 관측 상태(`competitive_observation.status`)에서 값을 가질 수 있는 것은 `COLLECTED`와 `EMPTY`뿐이다. 나머지 비수집 상태는 0건이 아니라 **모름**이며 `value`가 `NULL`이고 집계 분모에 넣지 않는다.
+- `COLLECTED`도 `value = 0`을 가질 수 있다. 원문은 잡혔으나 회사 귀속 규칙을 적용한 결과가 0건인 관측이며, 중복 제거 전 행 수는 `row_count_raw`에 남는다. `EMPTY`는 질의·기간 기준 0건이다. **둘 다 측정된 0이고 비수집 상태의 `NULL`과 다르다.**
+- `basis`와 `scale_patent`·`scale_news`를 DB에서 묶지 않는다. 측정하지 않은 지표도 실행이 상한 값을 남길 수 있다. 상한은 과거 좌표를 재현하기 위한 기록이고, 어떤 지표를 실제로 측정했는지는 `basis`가 말한다.
 - 3C 좌표 판정(`competitive_positioning_coordinate.status`)과 좌표 유무는 CHECK로 일치시킨다. `READY`·`READY_PARTIAL_BASIS`는 X를 가지고, `LOW_ACTIVITY`는 X만 가지며 Y가 `NULL`이다. `PARTIAL`·`OUT_OF_SCOPE`·`NOT_COMPARABLE`은 X와 Y 모두 `NULL`이다.
 
 ### JSONB
