@@ -20,6 +20,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
+import org.springframework.dao.DataAccessException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 
@@ -44,18 +45,10 @@ class CompetitivePositioningPersistenceIntegrationTest {
     /**
      * 제품 관측 {@code 1}은 공식 제품 근거 없이 저장할 수 없다.
      *
-     * <p>행 사이의 관계라 CHECK로 표현되지 않는다. 적재 트랜잭션이 커밋 전에 이
-     * 질의로 스스로를 검증하며, 여기서는 그 질의가 실제로 위반을 잡아내는지 본다.</p>
+     * <p>행 사이의 관계라 CHECK로 표현되지 않는다. 적재 트랜잭션은 COMMIT 직전에 이
+     * 함수를 호출하고, 위반이 있으면 예외가 나서 트랜잭션이 중단된다.</p>
      */
-    private static final String PRODUCT_EVIDENCE_CONTRACT = """
-            select count(*) from competitive_observation o
-            where o.metric = 'PRODUCT'
-              and o.value = 1
-              and not exists (
-                  select 1 from competitive_observation_evidence e
-                  where e.observation_id = o.id and e.evidence_type = 'OFFICIAL_PRODUCT'
-              )
-            """;
+    private static final String PRODUCT_EVIDENCE_CONTRACT = "select assert_competitive_product_evidence()";
 
     private static final Instant WINDOW_END = Instant.parse("2026-09-15T00:00:00Z");
     private static final Instant WINDOW_START = WINDOW_END.minus(365, ChronoUnit.DAYS);
@@ -162,6 +155,20 @@ class CompetitivePositioningPersistenceIntegrationTest {
     }
 
     @Test
+    @DisplayName("basis는 지표 코드의 닫힌 목록이며 빈 배열을 허용하지 않는다")
+    void runBasisIsAClosedMetricList() {
+        insertRun("basis-two-metrics", "[\"NEWS\", \"PRODUCT\"]", "0.60", "1710.7500", WINDOW_END);
+
+        // 목록 밖 코드가 들어오면 어떤 축을 뺐는지 알 수 없다.
+        assertThatThrownBy(() -> insertRun("basis-unknown", "[\"TRAFFIC\"]", "0.35", "1710.7500", WINDOW_END))
+                .isInstanceOf(DataIntegrityViolationException.class);
+
+        // 아무것도 측정하지 않은 실행은 좌표가 성립하지 않는다.
+        assertThatThrownBy(() -> insertRun("basis-empty", "[]", "0.35", "1710.7500", WINDOW_END))
+                .isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    @Test
     @DisplayName("비수집 관측은 NULL로 보존되고 0으로 읽히지 않는다")
     void uncollectedObservationIsStoredAsUnknown() {
         long runId = insertRun("uncollected-run", "[\"NEWS\"]", "0.35", "1710.7500", WINDOW_END);
@@ -259,11 +266,14 @@ class CompetitivePositioningPersistenceIntegrationTest {
                 runId, blockId, companyId, "PRODUCT", "CATEGORY", 1, "COLLECTED", "official_catalog", 1
         );
 
-        assertThat(jdbcTemplate.queryForObject(PRODUCT_EVIDENCE_CONTRACT, Integer.class)).isEqualTo(1);
+        // 근거가 없으면 커밋 전 검증이 예외로 막는다.
+        assertThatThrownBy(() -> jdbcTemplate.execute(PRODUCT_EVIDENCE_CONTRACT))
+                .isInstanceOf(DataAccessException.class)
+                .hasMessageContaining("공식 제품 근거가 없는 제품 관측");
 
         insertEvidence(observationId, "OFFICIAL_PRODUCT", "https://example.com/official/product");
 
-        assertThat(jdbcTemplate.queryForObject(PRODUCT_EVIDENCE_CONTRACT, Integer.class)).isZero();
+        assertThatCode(() -> jdbcTemplate.execute(PRODUCT_EVIDENCE_CONTRACT)).doesNotThrowAnyException();
 
         // 같은 근거를 다시 적재해도 행이 늘지 않는다.
         assertThatThrownBy(() -> insertEvidence(

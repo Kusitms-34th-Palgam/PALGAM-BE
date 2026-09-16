@@ -129,7 +129,7 @@ Python은 고정된 `MegaTrend.code` 목록을 AI 입력에 포함하고, 최대
 |  | `competitor_set_version` | `VARCHAR(100)`, 사용한 비교군 설정 버전 |
 |  | `query_version` | `VARCHAR(100)`, 사용한 질의 버전 |
 |  | `news_attribution` | `VARCHAR(10)`, `STRICT`/`TOKEN`/`LOOSE` |
-|  | `basis` | `JSONB`, 실제로 측정한 지표 코드 배열, 기본값 `[]` |
+|  | `basis` | `JSONB`, 실제로 측정한 지표 코드 배열. `PATENT`/`PRODUCT`/`NEWS`만 허용하며 빈 배열을 허용하지 않는다 |
 |  | `basis_weight` | `NUMERIC(3,2)`, `0 초과 1 이하` CHECK. 계산에 들어간 지표 가중치의 합 |
 |  | `scale_patent`, `scale_news` | `NUMERIC(12,4)` NULL, 실제 사용한 정규화 상한. 측정하지 않은 지표는 NULL |
 |  | `minimum_market_activity` | `NUMERIC(5,2)`, `0..100` CHECK. `LOW_ACTIVITY` 임계값 |
@@ -185,6 +185,7 @@ Python은 고정된 `MegaTrend.code` 목록을 AI 입력에 포함하고, 최대
 - `competitive_observation`: `UNIQUE(run_id, block_id, company_id, metric, query_tier)`. 재적재 시 행이 늘지 않게 하는 멱등 키다. AI 명세의 `(analysis_run, block, company, metric)`에 `query_tier`를 더한 이유는 뉴스가 X축에 카테고리 질의를, Y축에 기능 질의를 쓰기 때문이다. 두 질의는 문자열도 건수도 다르므로 한 행으로 합치면 `query_string`이 하나만 남아 좌표를 재현할 수 없다.
 - `competitive_positioning_coordinate`: `UNIQUE(run_id, block_id)`.
 - `competitive_observation_evidence`: `(observation_id, evidence_type, md5(url))` 표현식 unique index를 둔다. `url`이 `TEXT`라 원문 값 대신 digest를 인덱싱한다.
+- 제품 관측 `1`의 공식 제품 근거 강제는 행 사이의 관계라 CHECK로 표현되지 않는다. 대신 `assert_competitive_product_evidence()` 함수를 스키마가 제공하며, 적재 트랜잭션이 COMMIT 직전에 `SELECT assert_competitive_product_evidence();`를 호출해 위반이 있으면 예외로 중단시킨다. 검증을 적재기 구현에 맡기면 확인을 빠뜨린 적재가 조용히 커밋된다.
 - FK는 참조 무결성을 보장한다. 삭제 cascade 정책은 이 범위에서 정의하지 않는다.
 
 ## 데이터 의미와 저장 정책
@@ -268,7 +269,7 @@ Python은 고정된 `MegaTrend.code` 목록을 AI 입력에 포함하고, 최대
 - 수집 원문의 게시일을 알 수 없을 때 수집 시각으로 대체하지 않는다.
 - 사용자 기능의 FK·unique·CHECK 위반은 DB 제약으로 거부하고, 컨트롤러가 내부 DB 예외 메시지를 그대로 응답하지 않는다.
 - 3C 관측의 `value`가 `NULL`인 것은 0이 아니다. 조회에서 0으로 치환하거나 평균의 분모에 넣지 않는다.
-- 제품 관측 `1`은 `OFFICIAL_PRODUCT` 근거 없이 저장하지 않는다. 행 사이의 관계라 CHECK로 표현되지 않으므로 적재 트랜잭션이 커밋 전에 검증하고, 조회 테스트가 같은 질의로 이를 확인한다.
+- 제품 관측 `1`은 `OFFICIAL_PRODUCT` 근거 없이 저장하지 않는다. 적재 트랜잭션이 COMMIT 직전에 `assert_competitive_product_evidence()`를 호출하고, 위반이 있으면 예외로 중단한다.
 - 서로 다른 `formula_version`의 좌표를 같은 지도에서 비교하지 않는다. 조회는 항상 실행 하나를 먼저 고른 뒤 그 실행의 좌표만 읽는다.
 
 ## Acceptance Criteria

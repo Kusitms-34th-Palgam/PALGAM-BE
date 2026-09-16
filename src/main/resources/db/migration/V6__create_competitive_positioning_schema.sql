@@ -29,7 +29,13 @@ CREATE TABLE competitive_positioning_run (
     CONSTRAINT ck_competitive_positioning_run_news_attribution CHECK (
         news_attribution IN ('STRICT', 'TOKEN', 'LOOSE')
     ),
-    CONSTRAINT ck_competitive_positioning_run_basis CHECK (jsonb_typeof(basis) = 'array'),
+    -- basis는 지표 코드 배열이다. 목록 밖 코드가 들어오면 어떤 축을 뺐는지 알 수 없고,
+    -- 빈 배열은 아무것도 측정하지 않은 실행이라 좌표가 성립하지 않는다.
+    CONSTRAINT ck_competitive_positioning_run_basis CHECK (
+        jsonb_typeof(basis) = 'array'
+        AND jsonb_array_length(basis) >= 1
+        AND basis <@ '["PATENT", "PRODUCT", "NEWS"]'::jsonb
+    ),
     CONSTRAINT ck_competitive_positioning_run_basis_weight CHECK (
         basis_weight > 0 AND basis_weight <= 1
     ),
@@ -206,6 +212,33 @@ CREATE TABLE competitive_positioning_coordinate (
 -- url이 TEXT라 btree 엔트리 상한을 넘길 수 있어 원문 대신 digest를 인덱싱한다.
 CREATE UNIQUE INDEX uq_competitive_observation_evidence_observation_type_url
     ON competitive_observation_evidence (observation_id, evidence_type, md5(url));
+
+-- 제품 관측 계약을 DB가 거부할 수 있게 만든다.
+--
+-- "제품 관측 1은 OFFICIAL_PRODUCT 근거 없이 저장하지 않는다"는 행 사이의 관계라 CHECK로
+-- 표현되지 않는다. 적재기가 알아서 확인하기를 기대하면 규칙이 적재기 구현에 흩어지고,
+-- 확인을 빠뜨린 적재가 조용히 커밋된다. 그래서 검증을 스키마 쪽에 두고, 적재 트랜잭션은
+-- COMMIT 직전에 이 함수를 호출한다. 위반이 있으면 예외가 나서 트랜잭션이 중단된다.
+--
+--   SELECT assert_competitive_product_evidence();
+CREATE FUNCTION assert_competitive_product_evidence() RETURNS void AS $$
+DECLARE
+    violations INT;
+BEGIN
+    SELECT COUNT(*) INTO violations
+    FROM competitive_observation o
+    WHERE o.metric = 'PRODUCT'
+      AND o.value = 1
+      AND NOT EXISTS (
+          SELECT 1 FROM competitive_observation_evidence e
+          WHERE e.observation_id = o.id AND e.evidence_type = 'OFFICIAL_PRODUCT'
+      );
+
+    IF violations > 0 THEN
+        RAISE EXCEPTION '공식 제품 근거가 없는 제품 관측 %건이 있다', violations;
+    END IF;
+END;
+$$ LANGUAGE plpgsql;
 
 CREATE INDEX idx_competitive_positioning_run_generated_at
     ON competitive_positioning_run (generated_at DESC);
