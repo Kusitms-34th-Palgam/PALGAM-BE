@@ -21,6 +21,14 @@ public enum ErrorCode {
     AUTHENTICATION_REQUIRED("AUTH_002", "인증이 필요합니다.", HttpStatus.UNAUTHORIZED),
     ACCESS_DENIED("AUTH_003", "접근 권한이 없습니다.", HttpStatus.FORBIDDEN),
     INVALID_REFRESH_TOKEN("AUTH_004", "로그인 세션이 만료되었습니다. 다시 로그인해주세요.", HttpStatus.UNAUTHORIZED),
+
+    // BLOCK
+    BLOCK_NOT_FOUND("BLOCK_001", "요청한 블록을 찾을 수 없습니다.", HttpStatus.NOT_FOUND),
+
+    // POSITIONING MAP
+    POSITIONING_MAP_NOT_FOUND("POSITIONING_MAP_001", "요청한 포지셔닝 맵을 찾을 수 없습니다.", HttpStatus.NOT_FOUND),
+    POSITIONING_MAP_INVALID_SELECTION("POSITIONING_MAP_002", "포지셔닝 맵에 담을 블록 선택이 올바르지 않습니다.", HttpStatus.BAD_REQUEST),
+    POSITIONING_MAP_COORDINATE_UNAVAILABLE("POSITIONING_MAP_003", "좌표를 산출할 수 없는 블록이 포함되어 있습니다.", HttpStatus.BAD_REQUEST),
     ;
 
     private final String code;

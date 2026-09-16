@@ -11,6 +11,7 @@ import com.palgam.TestcontainersConfiguration;
 import com.palgam.api.auth.dto.LoginResponse;
 import com.palgam.domain.user.RefreshTokenRepository;
 import com.palgam.domain.user.User;
+import com.palgam.domain.common.BusinessDivision;
 import com.palgam.domain.user.UserRepository;
 import com.palgam.global.common.ApiResponse;
 import org.junit.jupiter.api.BeforeEach;
@@ -51,7 +52,7 @@ class AuthControllerIntegrationTest {
     @BeforeEach
     void seedUser() {
         seededUser = userRepository.save(new User(
-                "auth-test-" + System.nanoTime(), "테스트 사용자", null, "HE",
+                "auth-test-" + System.nanoTime(), "테스트 사용자", null, BusinessDivision.LIVING_SOLUTION,
                 passwordEncoder.encode(RAW_PASSWORD)));
     }
 

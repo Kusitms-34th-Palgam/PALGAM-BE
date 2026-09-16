@@ -7,6 +7,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.palgam.TestcontainersConfiguration;
+import com.palgam.domain.common.BusinessDivision;
 import com.palgam.domain.user.User;
 import com.palgam.domain.user.UserRepository;
 import com.palgam.global.security.JwtProvider;
@@ -44,7 +45,7 @@ class UserControllerIntegrationTest {
     @BeforeEach
     void seedUser() {
         seededUser = userRepository.save(new User(
-                "user-me-test-" + System.nanoTime(), "테스트 사용자", "test@example.com", "HE",
+                "user-me-test-" + System.nanoTime(), "테스트 사용자", "test@example.com", BusinessDivision.LIVING_SOLUTION,
                 passwordEncoder.encode("password")));
     }
 
@@ -61,7 +62,7 @@ class UserControllerIntegrationTest {
                 .andExpect(jsonPath("$.data.lgUserId").value(seededUser.getLgUserId()))
                 .andExpect(jsonPath("$.data.name").value("테스트 사용자"))
                 .andExpect(jsonPath("$.data.email").value("test@example.com"))
-                .andExpect(jsonPath("$.data.businessDivision").value("HE"));
+                .andExpect(jsonPath("$.data.businessDivision").value("LIVING_SOLUTION"));
     }
 
     @Test

@@ -3,6 +3,7 @@ package com.palgam.domain.trend;
 import lombok.*;
 
 import jakarta.persistence.*;
+import com.palgam.domain.common.BusinessDivision;
 import java.time.Instant;
 import java.time.LocalDate;
 
@@ -21,8 +22,9 @@ public class WeeklyInsight {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
+    @Enumerated(EnumType.STRING)
     @Column(name = "business_division", length = 30)
-    private String businessDivision;
+    private BusinessDivision businessDivision;
 
     @Column(name = "week_start", nullable = false)
     private LocalDate weekStart;
@@ -34,7 +36,7 @@ public class WeeklyInsight {
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt;
 
-    public WeeklyInsight(String businessDivision, LocalDate weekStart, String content) {
+    public WeeklyInsight(BusinessDivision businessDivision, LocalDate weekStart, String content) {
         this.businessDivision = businessDivision;
         this.weekStart = weekStart;
         this.content = content;

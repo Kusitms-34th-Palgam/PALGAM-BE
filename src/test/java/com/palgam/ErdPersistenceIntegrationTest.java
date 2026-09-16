@@ -8,6 +8,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.palgam.domain.collection.Block;
 import com.palgam.domain.collection.RelationType;
+import com.palgam.domain.common.BusinessDivision;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import javax.sql.DataSource;
@@ -88,7 +89,7 @@ class ErdPersistenceIntegrationTest {
         Block block = new Block(
                 "JPA persistence contract",
                 "representative block",
-                "HE",
+                BusinessDivision.LIVING_SOLUTION,
                 RelationType.INNOVATION,
                 keywords
         );
@@ -137,8 +138,25 @@ class ErdPersistenceIntegrationTest {
                 """,
                 "invalid relation type",
                 "constraint test",
-                "HE",
+                "LIVING_SOLUTION",
                 "NOT_A_RELATION",
+                "[]",
+                Timestamp.from(Instant.now()),
+                Timestamp.from(Instant.now())
+        )).isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    @Test
+    @Transactional
+    @DisplayName("사업부는 확정된 네 코드만 저장한다")
+    void rejectsUnknownBusinessDivision() {
+        assertThatThrownBy(() -> jdbcTemplate.update(
+                """
+                insert into block (title, business_division, keywords, created_at, updated_at)
+                values (?, ?, cast(? as jsonb), ?, ?)
+                """,
+                "invalid business division",
+                "HE",
                 "[]",
                 Timestamp.from(Instant.now()),
                 Timestamp.from(Instant.now())
@@ -166,7 +184,7 @@ class ErdPersistenceIntegrationTest {
 
     @Test
     @Transactional
-    @DisplayName("Channel 참조 데이터는 Flyway가 소유한 18개 code·name·type 고정 목록이다")
+    @DisplayName("Channel 참조 데이터는 Flyway가 소유한 19개 code·name·type 고정 목록이다")
     void channelReferenceDataIsAFixedList() {
         List<String> channels = jdbcTemplate.queryForList(
                 "select code || '|' || name || '|' || type from channel",
@@ -187,6 +205,7 @@ class ErdPersistenceIntegrationTest {
                 "apple_app_store|앱스토어|COMMERCE",
                 "arxiv|arXiv|NEWS",
                 "web_article|웹 아티클|NEWS",
+                "naver_news|네이버 뉴스|NEWS",
                 "wadiz|와디즈|CROWDFUNDING",
                 "kickstarter|킥스타터|CROWDFUNDING",
                 "ces_innovation_award|CES 혁신상|AWARD",
@@ -287,6 +306,36 @@ class ErdPersistenceIntegrationTest {
         )).isInstanceOf(DataIntegrityViolationException.class);
     }
 
+    @Test
+    @Transactional
+    @DisplayName("BlockAnalysis의 coverage는 0~1 범위를 벗어나면 거부하고 NULL은 허용한다")
+    void enforcesAnalysisCoverageRange() {
+        long blockId = insertBlock("analysis coverage", null);
+
+        insertAnalysis(blockId, 1, BigDecimal.valueOf(0.70));
+        insertAnalysis(blockId, 2, null);
+
+        assertThatThrownBy(() -> insertAnalysis(blockId, 3, BigDecimal.valueOf(1.50)))
+                .isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    private void insertAnalysis(long blockId, int version, BigDecimal coverage) {
+        jdbcTemplate.update(
+                """
+                insert into block_analysis
+                    (block_id, version, overall_score, coverage, why_trending, competitor_startup, analyzed_at)
+                values (?, ?, ?, ?, cast(? as jsonb), cast(? as jsonb), ?)
+                """,
+                blockId,
+                version,
+                BigDecimal.valueOf(54.76),
+                coverage,
+                "[]",
+                "[]",
+                Timestamp.from(Instant.now())
+        );
+    }
+
     private long insertBlock(String title, String relationType) {
         jdbcTemplate.update(
                 """
@@ -296,7 +345,7 @@ class ErdPersistenceIntegrationTest {
                 """,
                 title,
                 "constraint fixture",
-                "HE",
+                "LIVING_SOLUTION",
                 relationType,
                 "[]",
                 Timestamp.from(Instant.now()),
@@ -314,7 +363,7 @@ class ErdPersistenceIntegrationTest {
                 """,
                 title,
                 "pipeline fixture",
-                "리빙솔루션",
+                "LIVING_SOLUTION",
                 "[]",
                 externalKey,
                 Timestamp.from(Instant.now()),
