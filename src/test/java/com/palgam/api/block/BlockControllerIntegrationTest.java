@@ -18,9 +18,12 @@ import com.palgam.domain.collection.RelationType;
 import com.palgam.domain.common.BusinessDivision;
 import com.palgam.domain.user.User;
 import com.palgam.domain.user.UserRepository;
+import com.palgam.domain.user.RecentBlockView;
+import com.palgam.domain.user.RecentBlockViewRepository;
 import com.palgam.global.security.JwtProvider;
 import java.math.BigDecimal;
 import java.time.Instant;
+import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -53,15 +56,20 @@ class BlockControllerIntegrationTest {
     private UserRepository userRepository;
 
     @Autowired
+    private RecentBlockViewRepository recentBlockViewRepository;
+
+    @Autowired
     private JwtProvider jwtProvider;
 
     private String accessToken;
+    private Long userId;
 
     @BeforeEach
     void seedUser() {
         User user = userRepository.save(new User(
                 "block-test-" + System.nanoTime(), "블록 조회 테스트", null, BusinessDivision.LIVING_SOLUTION, "hash"));
-        accessToken = jwtProvider.createAccessToken(user.getId());
+        userId = user.getId();
+        accessToken = jwtProvider.createAccessToken(userId);
     }
 
     @Test
@@ -248,6 +256,78 @@ class BlockControllerIntegrationTest {
 
     @Test
     @Transactional
+    @DisplayName("Block 상세를 조회하면 최근 본 기록을 만들고 재조회 시 시각만 갱신한다")
+    void recordsAndRefreshesRecentBlockView() throws Exception {
+        Block block = saveBlock("최근 본 기록 블록");
+
+        mockMvc.perform(get("/api/blocks/{blockId}", block.getId())
+                        .header(HttpHeaders.AUTHORIZATION, bearer()))
+                .andExpect(status().isOk());
+
+        Assertions.assertThat(recentBlockViewRepository.countByUserIdAndBlockId(userId(), block.getId())).isOne();
+        RecentBlockView firstView = recentBlockViewRepository.findByUserIdAndBlockId(userId(), block.getId())
+                .orElseThrow();
+        firstView.markViewedAt(Instant.parse("2000-01-01T00:00:00Z"));
+        recentBlockViewRepository.saveAndFlush(firstView);
+
+        mockMvc.perform(get("/api/blocks/{blockId}", block.getId())
+                        .header(HttpHeaders.AUTHORIZATION, bearer()))
+                .andExpect(status().isOk());
+
+        RecentBlockView refreshedView = recentBlockViewRepository.findByUserIdAndBlockId(userId(), block.getId())
+                .orElseThrow();
+        Assertions.assertThat(recentBlockViewRepository.countByUserIdAndBlockId(userId(), block.getId())).isOne();
+        Assertions.assertThat(refreshedView.getViewedAt()).isAfter(Instant.parse("2000-01-01T00:00:00Z"));
+    }
+
+    @Test
+    @Transactional
+    @DisplayName("상세 조회 기록은 사용자와 Block마다 독립적이다")
+    void recordsRecentBlockViewsIndependently() throws Exception {
+        Block firstBlock = saveBlock("첫 번째 최근 본 블록");
+        Block secondBlock = saveBlock("두 번째 최근 본 블록");
+        User otherUser = userRepository.save(new User(
+                "other-block-test-" + System.nanoTime(), "다른 블록 조회 테스트", null,
+                BusinessDivision.LIVING_SOLUTION, "hash"));
+
+        mockMvc.perform(get("/api/blocks/{blockId}", firstBlock.getId())
+                        .header(HttpHeaders.AUTHORIZATION, bearer()))
+                .andExpect(status().isOk());
+        mockMvc.perform(get("/api/blocks/{blockId}", secondBlock.getId())
+                        .header(HttpHeaders.AUTHORIZATION, bearer()))
+                .andExpect(status().isOk());
+        mockMvc.perform(get("/api/blocks/{blockId}", firstBlock.getId())
+                        .header(HttpHeaders.AUTHORIZATION, bearer(otherUser.getId())))
+                .andExpect(status().isOk());
+
+        Assertions.assertThat(recentBlockViewRepository.countByUserIdAndBlockId(userId(), firstBlock.getId())).isOne();
+        Assertions.assertThat(recentBlockViewRepository.countByUserIdAndBlockId(userId(), secondBlock.getId())).isOne();
+        Assertions.assertThat(recentBlockViewRepository.countByUserIdAndBlockId(otherUser.getId(), firstBlock.getId()))
+                .isOne();
+        Assertions.assertThat(recentBlockViewRepository.count()).isEqualTo(3);
+    }
+
+    @Test
+    @Transactional
+    @DisplayName("목록·개수·없는 Block 상세 조회는 최근 본 기록을 남기지 않는다")
+    void doesNotRecordRecentViewForNonDetailOrMissingBlock() throws Exception {
+        Block block = saveBlock("조회 기록 비대상 블록");
+        long before = recentBlockViewRepository.count();
+
+        mockMvc.perform(get("/api/blocks").header(HttpHeaders.AUTHORIZATION, bearer()))
+                .andExpect(status().isOk());
+        mockMvc.perform(get("/api/blocks/counts").header(HttpHeaders.AUTHORIZATION, bearer()))
+                .andExpect(status().isOk());
+        mockMvc.perform(get("/api/blocks/{blockId}", 999_999_999L)
+                        .header(HttpHeaders.AUTHORIZATION, bearer()))
+                .andExpect(status().isNotFound());
+
+        Assertions.assertThat(recentBlockViewRepository.count()).isEqualTo(before);
+        Assertions.assertThat(recentBlockViewRepository.countByUserIdAndBlockId(userId(), block.getId())).isZero();
+    }
+
+    @Test
+    @Transactional
     @DisplayName("분석과 댓글이 없어도 200으로 응답하고 null과 빈 배열을 구분한다")
     void returnsDetailWithoutAnalysisOrComments() throws Exception {
         Block block = saveBlock("분석도 댓글도 없는 블록");
@@ -350,7 +430,15 @@ class BlockControllerIntegrationTest {
     }
 
     private String bearer() {
-        return "Bearer " + accessToken;
+        return bearer(userId());
+    }
+
+    private String bearer(Long userId) {
+        return "Bearer " + jwtProvider.createAccessToken(userId);
+    }
+
+    private Long userId() {
+        return userId;
     }
 
     private Block saveBlock(String title) {
