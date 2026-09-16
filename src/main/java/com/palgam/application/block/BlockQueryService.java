@@ -23,9 +23,11 @@ import com.palgam.domain.collection.RelationType;
 import com.palgam.domain.user.BlockCommentCount;
 import com.palgam.domain.user.BookmarkRepository;
 import com.palgam.domain.user.CommentRepository;
+import com.palgam.domain.user.RecentBlockViewRepository;
 import com.palgam.global.error.BusinessException;
 import com.palgam.global.error.ErrorCode;
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.EnumMap;
@@ -60,6 +62,7 @@ public class BlockQueryService {
     private final BlockMegaTrendRepository blockMegaTrendRepository;
     private final BookmarkRepository bookmarkRepository;
     private final CommentRepository commentRepository;
+    private final RecentBlockViewRepository recentBlockViewRepository;
     private final AssessmentNoticeFactory assessmentNoticeFactory;
 
     public BlockQueryService(BlockRepository blockRepository,
@@ -68,6 +71,7 @@ public class BlockQueryService {
                              BlockMegaTrendRepository blockMegaTrendRepository,
                              BookmarkRepository bookmarkRepository,
                              CommentRepository commentRepository,
+                             RecentBlockViewRepository recentBlockViewRepository,
                              AssessmentNoticeFactory assessmentNoticeFactory) {
         this.blockRepository = blockRepository;
         this.blockAnalysisRepository = blockAnalysisRepository;
@@ -75,6 +79,7 @@ public class BlockQueryService {
         this.blockMegaTrendRepository = blockMegaTrendRepository;
         this.bookmarkRepository = bookmarkRepository;
         this.commentRepository = commentRepository;
+        this.recentBlockViewRepository = recentBlockViewRepository;
         this.assessmentNoticeFactory = assessmentNoticeFactory;
     }
 
@@ -141,9 +146,12 @@ public class BlockQueryService {
      *
      * <p>분석이나 댓글이 없어도 오류가 아니다. 없음은 {@code null}과 빈 배열로 구분한다.
      */
+    @Transactional
     public BlockDetailResponse findBlock(Long userId, Long blockId) {
         Block block = blockRepository.findById(blockId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.BLOCK_NOT_FOUND, Map.of("blockId", blockId)));
+
+        recentBlockViewRepository.upsertViewedAt(userId, blockId, Instant.now());
 
         BlockAnalysis analysis = blockAnalysisRepository.findLatestByBlockId(blockId).orElse(null);
         BigDecimal overallScore = analysis == null ? null : analysis.getOverallScore();

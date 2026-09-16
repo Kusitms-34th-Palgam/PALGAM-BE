@@ -12,6 +12,8 @@
 - 점수는 **측정된 축만으로 계산한 부분 점수일 수 있다.** `coverage`가 계산에 포함된 축 가중치의 합(0.00~1.00)이며, `scoreStatus`가 이를 `PARTIAL`/`SCORED`로 구분한다.
 - `relationType`이 `null`인 Block은 미분류다. 목록에서는 `null`로 내려가고, 개수 집계에서는 `UNCLASSIFIED`로 센다.
 - `bookmarked`, `commentCount`는 로그인 사용자 기준이다. 소유자 판단은 인증 컨텍스트로 하며 요청에서 `userId`를 받지 않는다.
+- 존재하는 Block의 상세 조회가 200으로 완료되면 로그인 사용자와 Block 조합의 `recent_block_view`를 기록한다. 같은 조합을 다시 조회하면 행을 늘리지 않고 `viewedAt`만 최신 시각으로 갱신한다.
+- 목록·개수 조회와 실패한 상세 조회는 최근 본 기록을 남기지 않는다. 최근 본의 보관 기간과 표시 개수는 `recent-signals` 기능에서 별도로 정한다.
 - 시각은 ISO-8601 UTC 문자열로 반환한다.
 
 ---
@@ -191,6 +193,7 @@
 
 - **GET** `/api/blocks/{blockId}`
 - 특정 블록의 상세 정보와 최신 분석 결과, 축별 평가, 트렌드 근거 및 댓글 정보를 조회한다.
+- 조회에 성공하면 해당 로그인 사용자의 최근 본 시각을 서버 현재 시각으로 저장하거나 갱신한다. 이 부수 효과는 응답 본문을 바꾸지 않는다.
 
 ### 2. Query Params
 
@@ -386,7 +389,7 @@
 | 분석 이력 없는 블록 상세 | 200. `analysis: null`, `scoreStatus: "PENDING"` |
 | `lgConnection`이 아직 없음 | 200. `analysis.lgConnection: null` |
 | 댓글 없는 블록 | 200. `comments.items: []`, `comments.totalCount: 0` |
-| 존재하지 않는 `blockId` | 404 `BLOCK_001` |
+| 존재하지 않는 `blockId` | 404 `BLOCK_001`. 최근 본 기록을 만들지 않음 |
 | `page`·`size` 값이 유효 범위를 벗어남 | 400 `COMMON_001` |
 | 인증 토큰이 없거나 유효하지 않음 | 401 `AUTH_002` |
 
@@ -429,6 +432,8 @@ PALGAM-AI 파이프라인과 아래를 확정했다. 변경하려면 양쪽 합�
 - [ ] `GET /api/blocks/counts`가 5개 유형을 모두 반환하고, 0건 유형도 생략하지 않으며, `counts`의 합이 `totalCount`와 같다.
 - [ ] `relationType`이 `null`인 블록이 `UNCLASSIFIED`로만 집계된다.
 - [ ] `GET /api/blocks/{blockId}`가 최신 분석·5축 평가·근거·댓글 정보를 함께 반환한다.
+- [ ] 존재하는 Block의 상세 조회가 사용자·Block 조합당 최근 본 행을 하나만 만들고, 재조회 시 `viewedAt`만 갱신한다.
+- [ ] 목록·개수 조회와 존재하지 않는 Block 상세 조회가 최근 본 기록을 만들거나 갱신하지 않는다.
 - [ ] 분석·댓글이 없어도 200으로 응답하며 `null`과 빈 배열이 구분된다.
 - [ ] 존재하지 않는 `blockId`는 404 `BLOCK_001`을 반환한다.
 - [ ] 위 동작이 DB fixture 기반 테스트로 검증되며 Python 파이프라인·외부 API·AI 호출 없이 통과한다.
