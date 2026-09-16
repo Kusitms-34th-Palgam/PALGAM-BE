@@ -256,23 +256,33 @@ class PositioningMapControllerIntegrationTest {
 
     @Test
     @Transactional
-    @DisplayName("목록은 본인 맵만 id 내림차순으로 반환하고 Block 수를 함께 준다")
+    @DisplayName("목록은 본인 맵만 updatedAt 내림차순, 같은 시각은 id 내림차순으로 반환한다")
     void listReturnsOnlyOwnMaps() throws Exception {
         Block first = saveBlock("목록 블록");
         Block second = saveBlock("목록 블록 2");
         long runId = insertRun("list-run", GENERATED_AT);
         insertCoordinate(runId, first.getId(), "READY_PARTIAL_BASIS", "100.00", "39.45");
         insertCoordinate(runId, second.getId(), "READY_PARTIAL_BASIS", "84.68", "0.00");
-        long older = createMap("이전 맵", first.getId(), second.getId());
-        long newer = createMap("최근 맵", first.getId(), second.getId());
+        long firstCreated = createMap("먼저 만든 맵", first.getId(), second.getId());
+        long secondCreated = createMap("나중 맵", first.getId(), second.getId());
+        long thirdCreated = createMap("마지막 맵", first.getId(), second.getId());
         insertOtherUsersMap();
+
+        // 정렬 기준이 updatedAt인지 id인지 구분되려면 둘이 어긋나 있어야 한다.
+        // 가장 먼저 만든 맵을 가장 최근 수정으로 두고, 나머지 둘은 수정 시각을 같게 둔다.
+        touch(firstCreated, GENERATED_AT.plusSeconds(3600));
+        touch(secondCreated, GENERATED_AT);
+        touch(thirdCreated, GENERATED_AT);
 
         mockMvc.perform(get("/api/positioning-maps").header(HttpHeaders.AUTHORIZATION, bearer()))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.maps.length()").value(2))
-                .andExpect(jsonPath("$.data.maps[0].id").value(newer))
+                .andExpect(jsonPath("$.data.maps.length()").value(3))
+                // updatedAt이 가장 최근인 맵이 id가 가장 작아도 먼저 온다.
+                .andExpect(jsonPath("$.data.maps[0].id").value(firstCreated))
                 .andExpect(jsonPath("$.data.maps[0].blockCount").value(2))
-                .andExpect(jsonPath("$.data.maps[1].id").value(older));
+                // 같은 시각끼리는 id 내림차순이다.
+                .andExpect(jsonPath("$.data.maps[1].id").value(thirdCreated))
+                .andExpect(jsonPath("$.data.maps[2].id").value(secondCreated));
     }
 
     @Test
@@ -318,17 +328,34 @@ class PositioningMapControllerIntegrationTest {
 
     @Test
     @Transactional
-    @DisplayName("타인 맵과 없는 맵은 같은 404 POSITIONING_MAP_001이다")
+    @DisplayName("타인 맵과 없는 맵은 조회·수정·삭제 모두에서 같은 404 POSITIONING_MAP_001이다")
     void hidesOtherUsersMap() throws Exception {
         long otherMapId = insertOtherUsersMap();
+        long missingMapId = 9_999_999L;
 
-        mockMvc.perform(get("/api/positioning-maps/{mapId}", otherMapId).header(HttpHeaders.AUTHORIZATION, bearer()))
-                .andExpect(status().isNotFound())
-                .andExpect(jsonPath("$.error.code").value("POSITIONING_MAP_001"));
+        // 작업마다 응답이 갈리면 맵의 존재 여부가 드러난다. 세 작업 모두 같은 404여야 한다.
+        for (long mapId : new long[]{otherMapId, missingMapId}) {
+            mockMvc.perform(get("/api/positioning-maps/{mapId}", mapId).header(HttpHeaders.AUTHORIZATION, bearer()))
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.error.code").value("POSITIONING_MAP_001"));
 
-        mockMvc.perform(delete("/api/positioning-maps/{mapId}", 9_999_999L).header(HttpHeaders.AUTHORIZATION, bearer()))
-                .andExpect(status().isNotFound())
-                .andExpect(jsonPath("$.error.code").value("POSITIONING_MAP_001"));
+            mockMvc.perform(patch("/api/positioning-maps/{mapId}", mapId)
+                            .header(HttpHeaders.AUTHORIZATION, bearer())
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"name\": \"남의 맵 이름\"}"))
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.error.code").value("POSITIONING_MAP_001"));
+
+            mockMvc.perform(delete("/api/positioning-maps/{mapId}", mapId)
+                            .header(HttpHeaders.AUTHORIZATION, bearer()))
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.error.code").value("POSITIONING_MAP_001"));
+        }
+
+        // 거부된 요청이 타인 맵을 건드리지 않았다.
+        assertThat(jdbcTemplate.queryForObject(
+                "select count(*) from positioning_map where id = ?", Integer.class, otherMapId))
+                .isEqualTo(1);
     }
 
     private org.springframework.test.web.servlet.RequestBuilder preview(Long... blockIds) {
@@ -366,6 +393,14 @@ class PositioningMapControllerIntegrationTest {
                 .getContentAsString();
         return jdbcTemplate.queryForObject(
                 "select id from positioning_map where name = ? order by id desc limit 1", Long.class, name);
+    }
+
+    /** 정렬 계약을 보려면 수정 시각을 직접 어긋나게 둬야 한다. */
+    private void touch(long mapId, java.time.Instant updatedAt) {
+        jdbcTemplate.update(
+                "update positioning_map set updated_at = ? where id = ?",
+                Timestamp.from(updatedAt),
+                mapId);
     }
 
     private long insertOtherUsersMap() {
