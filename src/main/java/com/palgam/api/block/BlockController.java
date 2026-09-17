@@ -4,6 +4,7 @@ import com.palgam.api.block.dto.BlockListResponse;
 import com.palgam.api.block.dto.BlockCountsResponse;
 import com.palgam.api.block.dto.BlockDetailResponse;
 import com.palgam.application.block.BlockQueryService;
+import com.palgam.application.bookmark.BookmarkService;
 import com.palgam.global.common.ApiResponse;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
@@ -12,8 +13,10 @@ import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.validation.annotation.Validated;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -27,9 +30,11 @@ public class BlockController {
     private static final int MAX_PAGE_SIZE = 100;
 
     private final BlockQueryService blockQueryService;
+    private final BookmarkService bookmarkService;
 
-    public BlockController(BlockQueryService blockQueryService) {
+    public BlockController(BlockQueryService blockQueryService, BookmarkService bookmarkService) {
         this.blockQueryService = blockQueryService;
+        this.bookmarkService = bookmarkService;
     }
 
     @GetMapping
@@ -73,5 +78,23 @@ public class BlockController {
             @AuthenticationPrincipal Long memberId,
             @PathVariable Long blockId) {
         return ApiResponse.ok(blockQueryService.findBlock(memberId, blockId));
+    }
+
+    @PostMapping("/{blockId}/bookmark")
+    @Operation(summary = "블록 북마크 등록",
+            description = "인증된 사용자 본인 기준으로 블록을 북마크한다. 이미 북마크돼 있어도 에러 없이 성공한다.")
+    @SecurityRequirement(name = "bearerAuth")
+    public ApiResponse<Void> registerBookmark(@AuthenticationPrincipal Long memberId, @PathVariable Long blockId) {
+        bookmarkService.register(memberId, blockId);
+        return ApiResponse.ok();
+    }
+
+    @DeleteMapping("/{blockId}/bookmark")
+    @Operation(summary = "블록 북마크 해제",
+            description = "인증된 사용자 본인의 북마크만 해제한다. 북마크돼 있지 않아도 에러 없이 성공한다.")
+    @SecurityRequirement(name = "bearerAuth")
+    public ApiResponse<Void> unregisterBookmark(@AuthenticationPrincipal Long memberId, @PathVariable Long blockId) {
+        bookmarkService.unregister(memberId, blockId);
+        return ApiResponse.ok();
     }
 }
