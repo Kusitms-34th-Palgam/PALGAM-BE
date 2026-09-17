@@ -1,6 +1,7 @@
 package com.palgam.domain.user;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
@@ -12,6 +13,9 @@ public interface RecentBlockViewRepository extends JpaRepository<RecentBlockView
     Optional<RecentBlockView> findByUserIdAndBlockId(Long userId, Long blockId);
 
     long countByUserIdAndBlockId(Long userId, Long blockId);
+
+    /** 사용자가 마지막으로 연 Block 최신 20개. {@code docs/specs/user-recent-signals.md} 참고. */
+    List<RecentBlockView> findTop20ByUserIdOrderByViewedAtDesc(Long userId);
 
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query(value = """
