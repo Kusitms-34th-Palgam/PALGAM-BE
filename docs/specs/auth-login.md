@@ -26,6 +26,13 @@
 
 ## API 계약
 
+### 공통 CORS 정책
+
+- 프론트엔드 연동을 위해 모든 경로에서 모든 origin, HTTP 메서드, 요청 헤더를 허용한다.
+- CORS 사전 요청(OPTIONS)은 인증 없이 처리하며, 실제 요청의 기존 JWT 인증 규칙은 유지한다.
+- 인증은 명시적인 `Authorization: Bearer <accessToken>` 헤더를 사용한다. 쿠키 등 브라우저 credentials 포함 모드는 허용하지 않는다.
+- 현재 전체 origin 허용은 임시 정책이며, 추후 프론트엔드 도메인 확정 시 제한한다.
+
 ### `POST /api/auth/login`
 
 **요청**
@@ -142,6 +149,8 @@ Header: `Authorization: Bearer <accessToken>`
 
 ## Acceptance Criteria
 
+- [ ] 임의의 origin에서 요청한 CORS 사전 요청이 인증 없이 성공하고 요청 메서드·헤더를 허용한다
+- [ ] 교차 출처 실제 요청은 CORS 헤더를 반환하면서 기존 JWT 인증을 유지한다 (미인증 401, 인증 성공 시 정상 응답)
 - [ ] 인증 필요 API가 미인증 요청에 `ApiResponse` 형식으로 401을 반환한다
 - [ ] 권한 부족 시 동일 형식으로 403을 반환한다
 - [ ] 인증된 요청 로그에 `memberId`가 남고, 미인증 요청은 게스트로 구분된다
