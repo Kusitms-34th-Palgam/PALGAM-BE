@@ -152,6 +152,33 @@ class BookmarkIntegrationTest {
 
     @Test
     @Transactional
+    @DisplayName("존재하지 않는 blockId를 해제해도 200을 반환한다")
+    void unregisteringUnknownBlockSucceeds() throws Exception {
+        mockMvc.perform(delete("/api/blocks/{blockId}/bookmark", 999_999L)
+                        .header("Authorization", "Bearer " + accessToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success").value(true));
+    }
+
+    @Test
+    @Transactional
+    @DisplayName("목록은 최근 북마크한 순서(내림차순)로 반환된다")
+    void returnsBookmarksInMostRecentlyBookmarkedOrder() throws Exception {
+        mockMvc.perform(post("/api/blocks/{blockId}/bookmark", robotVacuum.getId())
+                        .header("Authorization", "Bearer " + accessToken))
+                .andExpect(status().isOk());
+        mockMvc.perform(post("/api/blocks/{blockId}/bookmark", washer.getId())
+                        .header("Authorization", "Bearer " + accessToken))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(get("/api/bookmarks").header("Authorization", "Bearer " + accessToken))
+                .andExpect(jsonPath("$.data.totalCount").value(2))
+                .andExpect(jsonPath("$.data.items[0].id").value(washer.getId()))
+                .andExpect(jsonPath("$.data.items[1].id").value(robotVacuum.getId()));
+    }
+
+    @Test
+    @Transactional
     @DisplayName("keyword로 title/summary/keywords 부분일치 검색이 된다")
     void searchesByKeywordAcrossTitleSummaryAndKeywords() throws Exception {
         mockMvc.perform(post("/api/blocks/{blockId}/bookmark", robotVacuum.getId())
@@ -169,8 +196,8 @@ class BookmarkIntegrationTest {
                 .andExpect(jsonPath("$.data.totalCount").value(1))
                 .andExpect(jsonPath("$.data.items[0].id").value(washer.getId()));
 
-        // keywords 배열 일치
-        mockMvc.perform(get("/api/bookmarks").param("keyword", "laundry").header("Authorization", "Bearer " + accessToken))
+        // keywords 배열 부분일치 + 대소문자 무시 (저장값은 소문자 "laundry")
+        mockMvc.perform(get("/api/bookmarks").param("keyword", "LAUND").header("Authorization", "Bearer " + accessToken))
                 .andExpect(jsonPath("$.data.totalCount").value(1))
                 .andExpect(jsonPath("$.data.items[0].id").value(washer.getId()));
 

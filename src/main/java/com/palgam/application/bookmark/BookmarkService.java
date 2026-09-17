@@ -7,9 +7,7 @@ import com.palgam.domain.analysis.BlockAnalysis;
 import com.palgam.domain.analysis.BlockAnalysisRepository;
 import com.palgam.domain.collection.Block;
 import com.palgam.domain.collection.BlockRepository;
-import com.palgam.domain.user.Bookmark;
 import com.palgam.domain.user.BookmarkRepository;
-import com.palgam.domain.user.UserRepository;
 import com.palgam.global.error.BusinessException;
 import com.palgam.global.error.ErrorCode;
 import java.util.List;
@@ -30,26 +28,26 @@ public class BookmarkService {
     private final BookmarkRepository bookmarkRepository;
     private final BlockRepository blockRepository;
     private final BlockAnalysisRepository blockAnalysisRepository;
-    private final UserRepository userRepository;
 
     public BookmarkService(BookmarkRepository bookmarkRepository,
                            BlockRepository blockRepository,
-                           BlockAnalysisRepository blockAnalysisRepository,
-                           UserRepository userRepository) {
+                           BlockAnalysisRepository blockAnalysisRepository) {
         this.bookmarkRepository = bookmarkRepository;
         this.blockRepository = blockRepository;
         this.blockAnalysisRepository = blockAnalysisRepository;
-        this.userRepository = userRepository;
     }
 
+    /**
+     * 존재 확인과 삽입을 한 트랜잭션의 두 단계로 나누지 않는다 — 동시 등록 요청 사이에
+     * 경쟁이 생기면 나중 요청이 unique 제약 위반으로 실패할 수 있다. 삽입 자체를
+     * {@code ON CONFLICT DO NOTHING}으로 원자적으로 처리해 항상 성공하게 한다.
+     */
     @Transactional
     public void register(Long userId, Long blockId) {
-        if (bookmarkRepository.existsByUserIdAndBlockId(userId, blockId)) {
-            return;
+        if (!blockRepository.existsById(blockId)) {
+            throw new BusinessException(ErrorCode.BLOCK_NOT_FOUND, Map.of("blockId", blockId));
         }
-        Block block = blockRepository.findById(blockId)
-                .orElseThrow(() -> new BusinessException(ErrorCode.BLOCK_NOT_FOUND, Map.of("blockId", blockId)));
-        bookmarkRepository.save(new Bookmark(userRepository.getReferenceById(userId), block));
+        bookmarkRepository.insertIgnoringConflict(userId, blockId);
     }
 
     @Transactional
