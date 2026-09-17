@@ -1,13 +1,15 @@
 package com.palgam.global.security;
 
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 
 import com.palgam.api.TestController;
+import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -58,12 +60,30 @@ class CorsSecurityTest {
     }
 
     @Test
-    void authenticatedRequestSucceedsWithCorsHeaders() throws Exception {
+    void bearerAuthenticatedRequestSucceedsWithCorsHeaders() throws Exception {
+        when(jwtProvider.validateAndGetUserId("valid-test-token")).thenReturn(Optional.of(42L));
+
         mockMvc.perform(get("/api/test")
-                        .with(user("cors-test"))
+                        .header("Authorization", "Bearer valid-test-token")
                         .header("Origin", "https://another.example"))
                 .andExpect(status().isOk())
                 .andExpect(header().string("Access-Control-Allow-Origin", "*"))
                 .andExpect(jsonPath("$.data").value("ok"));
+
+        verify(jwtProvider).validateAndGetUserId("valid-test-token");
+    }
+
+    @Test
+    void invalidBearerTokenIsRejectedWithCorsHeaders() throws Exception {
+        when(jwtProvider.validateAndGetUserId("invalid-test-token")).thenReturn(Optional.empty());
+
+        mockMvc.perform(get("/api/test")
+                        .header("Authorization", "Bearer invalid-test-token")
+                        .header("Origin", "https://another.example"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(header().string("Access-Control-Allow-Origin", "*"))
+                .andExpect(jsonPath("$.error.code").value("AUTH_002"));
+
+        verify(jwtProvider).validateAndGetUserId("invalid-test-token");
     }
 }
