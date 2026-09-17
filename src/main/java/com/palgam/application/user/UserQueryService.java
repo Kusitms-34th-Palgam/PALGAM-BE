@@ -1,26 +1,92 @@
 package com.palgam.application.user;
 
+import com.palgam.api.user.dto.RecentSignalResponse;
 import com.palgam.api.user.dto.UserMeResponse;
+import com.palgam.application.block.JsonNodes;
+import com.palgam.domain.analysis.BlockAnalysis;
+import com.palgam.domain.analysis.BlockAnalysisRepository;
+import com.palgam.domain.collection.Block;
+import com.palgam.domain.collection.BlockRepository;
+import com.palgam.domain.user.BookmarkRepository;
+import com.palgam.domain.user.RecentBlockView;
+import com.palgam.domain.user.RecentBlockViewRepository;
 import com.palgam.domain.user.User;
 import com.palgam.domain.user.UserRepository;
 import com.palgam.global.error.BusinessException;
 import com.palgam.global.error.ErrorCode;
+import java.math.BigDecimal;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
+@Transactional(readOnly = true)
 public class UserQueryService {
 
     private final UserRepository userRepository;
+    private final RecentBlockViewRepository recentBlockViewRepository;
+    private final BlockRepository blockRepository;
+    private final BlockAnalysisRepository blockAnalysisRepository;
+    private final BookmarkRepository bookmarkRepository;
 
-    public UserQueryService(UserRepository userRepository) {
+    public UserQueryService(UserRepository userRepository,
+                            RecentBlockViewRepository recentBlockViewRepository,
+                            BlockRepository blockRepository,
+                            BlockAnalysisRepository blockAnalysisRepository,
+                            BookmarkRepository bookmarkRepository) {
         this.userRepository = userRepository;
+        this.recentBlockViewRepository = recentBlockViewRepository;
+        this.blockRepository = blockRepository;
+        this.blockAnalysisRepository = blockAnalysisRepository;
+        this.bookmarkRepository = bookmarkRepository;
     }
 
-    @Transactional(readOnly = true)
     public UserMeResponse getMe(Long userId) {
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND));
         return UserMeResponse.from(user);
+    }
+
+    /** 최근 조회한 Block 최신 20개, viewedAt 내림차순. {@code docs/specs/user-recent-signals.md} 참고. */
+    public List<RecentSignalResponse> getRecentSignals(Long userId) {
+        List<RecentBlockView> views = recentBlockViewRepository.findTop20ByUserIdOrderByViewedAtDesc(userId);
+        if (views.isEmpty()) {
+            return List.of();
+        }
+
+        List<Long> blockIds = views.stream().map(view -> view.getBlock().getId()).toList();
+        Map<Long, Block> blocksById = blockRepository.findAllById(blockIds).stream()
+                .collect(Collectors.toMap(Block::getId, Function.identity()));
+        Map<Long, BlockAnalysis> latestAnalyses = blockAnalysisRepository.findLatestByBlockIds(blockIds).stream()
+                .collect(Collectors.toMap(analysis -> analysis.getBlock().getId(), Function.identity()));
+        Set<Long> bookmarkedBlockIds = new HashSet<>(bookmarkRepository.findBookmarkedBlockIds(userId, blockIds));
+
+        return views.stream()
+                .map(view -> toResponse(view, blocksById, latestAnalyses, bookmarkedBlockIds))
+                .toList();
+    }
+
+    private RecentSignalResponse toResponse(RecentBlockView view,
+                                            Map<Long, Block> blocksById,
+                                            Map<Long, BlockAnalysis> latestAnalyses,
+                                            Set<Long> bookmarkedBlockIds) {
+        Long blockId = view.getBlock().getId();
+        Block block = blocksById.get(blockId);
+        BlockAnalysis analysis = latestAnalyses.get(blockId);
+        BigDecimal overallScore = analysis == null ? null : analysis.getOverallScore();
+
+        return new RecentSignalResponse(
+                blockId,
+                block.getTitle(),
+                block.getRelationType(),
+                overallScore,
+                JsonNodes.toStringList(block.getKeywords()),
+                bookmarkedBlockIds.contains(blockId),
+                view.getViewedAt());
     }
 }
