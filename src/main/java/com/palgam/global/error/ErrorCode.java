@@ -25,6 +25,9 @@ public enum ErrorCode {
     // BLOCK
     BLOCK_NOT_FOUND("BLOCK_001", "요청한 블록을 찾을 수 없습니다.", HttpStatus.NOT_FOUND),
 
+    // COMMENT
+    COMMENT_NOT_FOUND("COMMENT_001", "요청한 댓글을 찾을 수 없습니다.", HttpStatus.NOT_FOUND),
+
     // POSITIONING MAP
     POSITIONING_MAP_NOT_FOUND("POSITIONING_MAP_001", "요청한 포지셔닝 맵을 찾을 수 없습니다.", HttpStatus.NOT_FOUND),
     POSITIONING_MAP_INVALID_SELECTION("POSITIONING_MAP_002", "포지셔닝 맵에 담을 블록 선택이 올바르지 않습니다.", HttpStatus.BAD_REQUEST),
