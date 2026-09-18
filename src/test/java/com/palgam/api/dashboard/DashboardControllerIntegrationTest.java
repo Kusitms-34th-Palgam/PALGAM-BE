@@ -4,15 +4,22 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.palgam.TestcontainersConfiguration;
+import com.palgam.domain.analysis.BlockAnalysis;
+import com.palgam.domain.analysis.BlockAnalysisRepository;
+import com.palgam.domain.collection.Block;
+import com.palgam.domain.collection.BlockRepository;
 import com.palgam.domain.common.BusinessDivision;
 import com.palgam.domain.user.User;
 import com.palgam.domain.user.UserRepository;
 import com.palgam.global.security.JwtProvider;
+import java.math.BigDecimal;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.time.temporal.ChronoUnit;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -50,6 +57,12 @@ class DashboardControllerIntegrationTest {
     @Autowired
     private JdbcTemplate jdbcTemplate;
 
+    @Autowired
+    private BlockRepository blockRepository;
+
+    @Autowired
+    private BlockAnalysisRepository blockAnalysisRepository;
+
     private String accessToken;
 
     @BeforeEach
@@ -83,6 +96,21 @@ class DashboardControllerIntegrationTest {
                 values (?, 'LIVING_SOLUTION', ?, '[]'::jsonb, ?, ?)
                 """,
                 title, relationType, Timestamp.from(createdAt), Timestamp.from(createdAt));
+    }
+
+    private Block createBlockWithScore(String title, BusinessDivision businessDivision, BigDecimal score, Instant analyzedAt) {
+        Block block = blockRepository.save(new Block(
+                title, null, businessDivision, null, JsonNodeFactory.instance.arrayNode()));
+        if (score != null) {
+            blockAnalysisRepository.save(new BlockAnalysis(
+                    block, 1, score, new BigDecimal("1.00"), null, null, null, analyzedAt));
+        }
+        return block;
+    }
+
+    private void addAnalysisVersion(Block block, int version, BigDecimal score, Instant analyzedAt) {
+        blockAnalysisRepository.save(new BlockAnalysis(
+                block, version, score, new BigDecimal("1.00"), null, null, null, analyzedAt));
     }
 
     @Test
@@ -179,6 +207,118 @@ class DashboardControllerIntegrationTest {
     @DisplayName("토큰 없이 요청하면 401을 반환한다")
     void rejectsRequestWithoutToken() throws Exception {
         mockMvc.perform(get("/api/dashboard/trends"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.error.code").value("AUTH_002"));
+    }
+
+    @Test
+    @Transactional
+    @DisplayName("businessScope=MY_DIVISION이면 요청자 소속 사업부의 시드만 점수 내림차순 상위 4개를 반환한다")
+    void returnsTopFourForMyDivisionOnly() throws Exception {
+        Instant now = Instant.now();
+        createBlockWithScore("내 사업부 1위", BusinessDivision.LIVING_SOLUTION, new BigDecimal("96.00"), now);
+        createBlockWithScore("내 사업부 2위", BusinessDivision.LIVING_SOLUTION, new BigDecimal("93.00"), now);
+        createBlockWithScore("내 사업부 3위", BusinessDivision.LIVING_SOLUTION, new BigDecimal("72.00"), now);
+        createBlockWithScore("내 사업부 4위", BusinessDivision.LIVING_SOLUTION, new BigDecimal("61.00"), now);
+        createBlockWithScore("내 사업부 5위(짤림)", BusinessDivision.LIVING_SOLUTION, new BigDecimal("50.00"), now);
+        createBlockWithScore("다른 사업부 최고점(제외돼야함)", BusinessDivision.KITCHEN_SOLUTION, new BigDecimal("99.00"), now);
+
+        mockMvc.perform(get("/api/dashboard/top-signals").param("businessScope", "MY_DIVISION")
+                        .header("Authorization", "Bearer " + accessToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items.length()").value(4))
+                .andExpect(jsonPath("$.data.items[0].rank").value(1))
+                .andExpect(jsonPath("$.data.items[0].title").value("내 사업부 1위"))
+                .andExpect(jsonPath("$.data.items[0].overallScore").value(96.00))
+                .andExpect(jsonPath("$.data.items[3].rank").value(4))
+                .andExpect(jsonPath("$.data.items[3].title").value("내 사업부 4위"));
+    }
+
+    @Test
+    @Transactional
+    @DisplayName("businessScope=ALL이면 전체 사업부를 대상으로 상위 4개를 반환한다")
+    void returnsTopFourAcrossAllDivisionsWhenScopeIsAll() throws Exception {
+        Instant now = Instant.now();
+        createBlockWithScore("내 사업부", BusinessDivision.LIVING_SOLUTION, new BigDecimal("80.00"), now);
+        createBlockWithScore("다른 사업부 최고점", BusinessDivision.KITCHEN_SOLUTION, new BigDecimal("99.00"), now);
+
+        mockMvc.perform(get("/api/dashboard/top-signals").param("businessScope", "ALL")
+                        .header("Authorization", "Bearer " + accessToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items[0].title").value("다른 사업부 최고점"))
+                .andExpect(jsonPath("$.data.items[0].overallScore").value(99.00));
+    }
+
+    @Test
+    @Transactional
+    @DisplayName("businessScope를 생략하면 MY_DIVISION으로 동작한다")
+    void defaultsToMyDivisionWhenBusinessScopeOmitted() throws Exception {
+        Instant now = Instant.now();
+        createBlockWithScore("다른 사업부 최고점(기본값이면 제외)", BusinessDivision.KITCHEN_SOLUTION, new BigDecimal("99.00"), now);
+        createBlockWithScore("내 사업부", BusinessDivision.LIVING_SOLUTION, new BigDecimal("50.00"), now);
+
+        mockMvc.perform(get("/api/dashboard/top-signals").header("Authorization", "Bearer " + accessToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items.length()").value(1))
+                .andExpect(jsonPath("$.data.items[0].title").value("내 사업부"));
+    }
+
+    @Test
+    @Transactional
+    @DisplayName("최신 overallScore가 없는 Block은 순위에 포함되지 않는다")
+    void excludesBlocksWithoutOverallScore() throws Exception {
+        createBlockWithScore("점수 없는 블록", BusinessDivision.LIVING_SOLUTION, null, Instant.now());
+
+        mockMvc.perform(get("/api/dashboard/top-signals").header("Authorization", "Bearer " + accessToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items").isEmpty());
+    }
+
+    @Test
+    @Transactional
+    @DisplayName("scoreChange는 정확히 7일 전 시점 기준 최신 점수와의 차이이고, "
+            + "그 시점에 이력이 없거나 7일이 안 지났으면 null이다")
+    void computesScoreChangeAgainstExactlySevenDaysAgo() throws Exception {
+        Instant now = Instant.now();
+
+        // A: 10일 전 점수(70) -> 오늘 점수(96). 7일 전 시점엔 10일 전 버전이 "그때까지의 최신"이다.
+        Block blockA = createBlockWithScore("7일 이상 지난 이력 있음", BusinessDivision.LIVING_SOLUTION,
+                new BigDecimal("70.00"), now.minus(10, ChronoUnit.DAYS));
+        addAnalysisVersion(blockA, 2, new BigDecimal("96.00"), now);
+
+        // B: 분석 이력이 오늘 하나뿐 -> 7일 전 시점엔 이력이 전혀 없다.
+        createBlockWithScore("이력 없음", BusinessDivision.LIVING_SOLUTION, new BigDecimal("93.00"), now);
+
+        // C: 6일 전 버전(88) -> 오늘(90). 6일 전은 아직 7일이 안 지나서 "7일 전 시점 기준"으로 안 잡힌다.
+        Block blockC = createBlockWithScore("6일 전 이력만 있음(7일 안 됨)", BusinessDivision.LIVING_SOLUTION,
+                new BigDecimal("88.00"), now.minus(6, ChronoUnit.DAYS));
+        addAnalysisVersion(blockC, 2, new BigDecimal("90.00"), now);
+
+        mockMvc.perform(get("/api/dashboard/top-signals").header("Authorization", "Bearer " + accessToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items[0].title").value("7일 이상 지난 이력 있음"))
+                .andExpect(jsonPath("$.data.items[0].overallScore").value(96.00))
+                .andExpect(jsonPath("$.data.items[0].scoreChange").value(26.00))
+                .andExpect(jsonPath("$.data.items[1].title").value("이력 없음"))
+                .andExpect(jsonPath("$.data.items[1].scoreChange").doesNotExist())
+                .andExpect(jsonPath("$.data.items[2].title").value("6일 전 이력만 있음(7일 안 됨)"))
+                .andExpect(jsonPath("$.data.items[2].scoreChange").doesNotExist());
+    }
+
+    @Test
+    @Transactional
+    @DisplayName("정의되지 않은 businessScope 값은 400을 반환한다")
+    void rejectsUnknownBusinessScope() throws Exception {
+        mockMvc.perform(get("/api/dashboard/top-signals").param("businessScope", "TEAM")
+                        .header("Authorization", "Bearer " + accessToken))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.code").value("COMMON_001"));
+    }
+
+    @Test
+    @DisplayName("토큰 없이 주목할 시드 순위를 요청하면 401을 반환한다")
+    void rejectsTopSignalsWithoutToken() throws Exception {
+        mockMvc.perform(get("/api/dashboard/top-signals"))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.error.code").value("AUTH_002"));
     }
