@@ -4,7 +4,9 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
+import java.time.Instant;
 import java.util.List;
 
 public interface BlockRepository extends JpaRepository<Block, Long> {
@@ -39,4 +41,17 @@ public interface BlockRepository extends JpaRepository<Block, Long> {
             group by b.relationType
             """)
     List<BlockRelationTypeCount> countGroupByRelationType();
+
+    /**
+     * 대시보드 급상승 추이 집계용. {@code [start, end)} 구간에 생성된 Block 중 연관성
+     * 유형이 있는 것만 대상이다. 기간(주/일) 버킷 나누기와 라벨 계산은 호출 측에서 한다.
+     */
+    @Query("""
+            select new com.palgam.domain.collection.BlockRelationTypeCreatedAt(b.relationType, b.createdAt)
+            from Block b
+            where b.relationType is not null
+              and b.createdAt >= :start and b.createdAt < :end
+            """)
+    List<BlockRelationTypeCreatedAt> findRelationTypeAndCreatedAtBetween(
+            @Param("start") Instant start, @Param("end") Instant end);
 }
