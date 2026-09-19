@@ -8,10 +8,6 @@ import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.palgam.TestcontainersConfiguration;
 import com.palgam.domain.analysis.BlockAnalysis;
 import com.palgam.domain.analysis.BlockAnalysisRepository;
-import com.palgam.domain.analysis.AssessmentStatus;
-import com.palgam.domain.analysis.AxisType;
-import com.palgam.domain.analysis.BlockAxisAssessment;
-import com.palgam.domain.analysis.BlockAxisAssessmentRepository;
 import com.palgam.domain.collection.Block;
 import com.palgam.domain.collection.BlockRepository;
 import com.palgam.domain.collection.RelationType;
@@ -48,9 +44,6 @@ class BlockControllerIntegrationTest {
 
     @Autowired
     private BlockAnalysisRepository blockAnalysisRepository;
-
-    @Autowired
-    private BlockAxisAssessmentRepository blockAxisAssessmentRepository;
 
     @Autowired
     private UserRepository userRepository;
@@ -324,109 +317,6 @@ class BlockControllerIntegrationTest {
 
         Assertions.assertThat(recentBlockViewRepository.count()).isEqualTo(before);
         Assertions.assertThat(recentBlockViewRepository.countByUserIdAndBlockId(userId(), block.getId())).isZero();
-    }
-
-    @Test
-    @Transactional
-    @DisplayName("분석과 댓글이 없어도 200으로 응답하고 null과 빈 배열을 구분한다")
-    void returnsDetailWithoutAnalysisOrComments() throws Exception {
-        Block block = saveBlock("분석도 댓글도 없는 블록");
-
-        mockMvc.perform(get("/api/blocks/{blockId}", block.getId())
-                        .header(HttpHeaders.AUTHORIZATION, bearer()))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.analysis").doesNotExist())
-                .andExpect(jsonPath("$.data.scoreStatus").value("PENDING"))
-                .andExpect(jsonPath("$.data.comments.totalCount").value(0))
-                .andExpect(jsonPath("$.data.comments.items").isArray())
-                .andExpect(jsonPath("$.data.comments.items").isEmpty());
-    }
-
-    @Test
-    @Transactional
-    @DisplayName("상세는 최신 version 분석과 축 평가를 함께 반환한다")
-    void returnsLatestAnalysisWithAxes() throws Exception {
-        Block block = saveBlock("분석이 있는 블록");
-        saveAnalysis(block, 1, new BigDecimal("10.00"), new BigDecimal("0.50"));
-        BlockAnalysis latest = blockAnalysisRepository.save(new BlockAnalysis(
-                block,
-                4,
-                new BigDecimal("54.76"),
-                new BigDecimal("0.70"),
-                null,
-                JsonNodeFactory.instance.arrayNode(),
-                JsonNodeFactory.instance.arrayNode(),
-                Instant.parse("2026-09-12T13:15:06Z")));
-        blockAxisAssessmentRepository.save(new BlockAxisAssessment(
-                latest, AxisType.PAIN, (short) 2, AssessmentStatus.SUPPORTED, "제3자 독립 출처 1곳"));
-        blockAxisAssessmentRepository.save(new BlockAxisAssessment(
-                latest, AxisType.COMMITMENT, null, AssessmentStatus.UNASSESSED, null));
-
-        mockMvc.perform(get("/api/blocks/{blockId}", block.getId())
-                        .header(HttpHeaders.AUTHORIZATION, bearer()))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.analysis.version").value(4))
-                .andExpect(jsonPath("$.data.analysis.scoreStatus").value("PARTIAL"))
-                .andExpect(jsonPath("$.data.analysis.lgConnection").doesNotExist())
-                .andExpect(jsonPath("$.data.analysis.axes.length()").value(5))
-                .andExpect(jsonPath("$.data.analysis.axes[0].axis").value("PAIN"))
-                .andExpect(jsonPath("$.data.analysis.axes[1].axis").value("ATTENTION"))
-                .andExpect(jsonPath("$.data.analysis.axes[1].status").value("UNASSESSED"))
-                .andExpect(jsonPath("$.data.analysis.axes[?(@.axis == 'COMMITMENT')].score")
-                        .value(org.hamcrest.Matchers.hasItem(org.hamcrest.Matchers.nullValue())))
-                .andExpect(jsonPath("$.data.analysis.axes[?(@.axis == 'COMMITMENT')].status")
-                        .value("UNASSESSED"));
-    }
-
-    @Test
-    @Transactional
-    @DisplayName("whyTrending은 파이프라인이 저장한 JSON 원형 그대로 반환한다")
-    void returnsWhyTrendingAsStoredJson() throws Exception {
-        Block block = saveBlock("근거가 있는 블록");
-        var whyTrending = JsonNodeFactory.instance.arrayNode();
-        var entry = JsonNodeFactory.instance.objectNode();
-        entry.put("text", "PAIN 2/4 · 제3자 독립 출처 1곳");
-        entry.put("sourceUrl", "https://example.com/source-1");
-        whyTrending.add(entry);
-
-        blockAnalysisRepository.save(new BlockAnalysis(
-                block, 1, new BigDecimal("54.76"), new BigDecimal("0.70"),
-                null, whyTrending, JsonNodeFactory.instance.arrayNode(),
-                Instant.parse("2026-09-12T13:15:06Z")));
-
-        mockMvc.perform(get("/api/blocks/{blockId}", block.getId())
-                        .header(HttpHeaders.AUTHORIZATION, bearer()))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.analysis.whyTrending").isArray())
-                .andExpect(jsonPath("$.data.analysis.whyTrending.length()").value(1))
-                .andExpect(jsonPath("$.data.analysis.whyTrending[0].text")
-                        .value("PAIN 2/4 · 제3자 독립 출처 1곳"))
-                .andExpect(jsonPath("$.data.analysis.whyTrending[0].sourceUrl")
-                        .value("https://example.com/source-1"))
-                .andExpect(jsonPath("$.data.analysis.competitorStartup").isArray())
-                .andExpect(jsonPath("$.data.analysis.competitorStartup").isEmpty());
-    }
-
-    @Test
-    @Transactional
-    @DisplayName("축 평가는 알파벳순이 아니라 PAIN부터의 정의 순서로 반환한다")
-    void returnsAxesInDefinitionOrder() throws Exception {
-        Block block = saveBlock("5축이 있는 블록");
-        BlockAnalysis analysis = blockAnalysisRepository.save(new BlockAnalysis(
-                block, 1, new BigDecimal("54.76"), new BigDecimal("0.70"),
-                null, JsonNodeFactory.instance.arrayNode(), JsonNodeFactory.instance.arrayNode(),
-                Instant.parse("2026-09-12T13:15:06Z")));
-        for (AxisType axis : AxisType.values()) {
-            blockAxisAssessmentRepository.save(new BlockAxisAssessment(
-                    analysis, axis, null, AssessmentStatus.UNASSESSED, null));
-        }
-
-        mockMvc.perform(get("/api/blocks/{blockId}", block.getId())
-                        .header(HttpHeaders.AUTHORIZATION, bearer()))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.analysis.axes[*].axis")
-                        .value(org.hamcrest.Matchers.contains(
-                                "PAIN", "ATTENTION", "PRODUCT", "TECHNOLOGY", "COMMITMENT")));
     }
 
     private String bearer() {

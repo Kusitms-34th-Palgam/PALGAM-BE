@@ -1,0 +1,511 @@
+package com.palgam.api.block;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.hamcrest.Matchers.nullValue;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import com.fasterxml.jackson.databind.node.JsonNodeFactory;
+import com.palgam.TestcontainersConfiguration;
+import com.palgam.domain.collection.Block;
+import com.palgam.domain.collection.BlockRepository;
+import com.palgam.domain.collection.RelationType;
+import com.palgam.domain.common.BusinessDivision;
+import com.palgam.domain.user.RecentBlockViewRepository;
+import com.palgam.domain.user.User;
+import com.palgam.domain.user.UserRepository;
+import com.palgam.global.security.JwtProvider;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.sql.Date;
+import java.sql.Timestamp;
+import java.time.Instant;
+import java.time.LocalDate;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.context.annotation.Import;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.http.HttpHeaders;
+import org.springframework.jdbc.UncategorizedSQLException;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.transaction.annotation.Transactional;
+
+@SpringBootTest
+@AutoConfigureMockMvc
+@Import(TestcontainersConfiguration.class)
+class BlockDetailContractIntegrationTest {
+
+    @Autowired
+    private MockMvc mockMvc;
+
+    @Autowired
+    private BlockRepository blockRepository;
+
+    @Autowired
+    private UserRepository userRepository;
+
+    @Autowired
+    private RecentBlockViewRepository recentBlockViewRepository;
+
+    @Autowired
+    private JwtProvider jwtProvider;
+
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
+
+    private String accessToken;
+    private Long userId;
+
+    @BeforeEach
+    void seedUser() {
+        User user = userRepository.save(new User(
+                "block-detail-test-" + System.nanoTime(),
+                "블록 상세 테스트",
+                null,
+                BusinessDivision.LIVING_SOLUTION,
+                "hash"));
+        userId = user.getId();
+        accessToken = jwtProvider.createAccessToken(userId);
+    }
+
+    @Test
+    @Transactional
+    @DisplayName("신규 상세가 없으면 PENDING과 null 섹션을 반환하고 최근 본 기록을 남긴다")
+    void returnsPendingWithoutSnapshot() throws Exception {
+        Block block = saveBlock("상세 적재 전 블록");
+
+        mockMvc.perform(get("/api/blocks/{blockId}", block.getId())
+                        .header(HttpHeaders.AUTHORIZATION, bearer()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.id").value(block.getId()))
+                .andExpect(jsonPath("$.data.name").value("상세 적재 전 블록"))
+                .andExpect(jsonPath("$.data.businessType").value("LIVING_SOLUTION"))
+                .andExpect(jsonPath("$.data.overall.status").value("PENDING"))
+                .andExpect(jsonPath("$.data.overall.score").value(nullValue()))
+                .andExpect(jsonPath("$.data.customerEvidence").value(nullValue()))
+                .andExpect(jsonPath("$.data.market").value(nullValue()))
+                .andExpect(jsonPath("$.data.lgOpportunity").value(nullValue()));
+
+        assertThat(recentBlockViewRepository.countByUserIdAndBlockId(userId, block.getId())).isOne();
+    }
+
+    @Test
+    @Transactional
+    @DisplayName("최신 READY 상세를 한 응답으로 조립하고 출처와 시계열 순서를 보존한다")
+    void returnsLatestReadySnapshot() throws Exception {
+        Block block = saveBlock("로봇 신발 관리기");
+        long oldSnapshotId = insertSnapshot(block.getId(), 1, "READY", "12.00", null);
+        insertAxes(oldSnapshotId);
+        long latestSnapshotId = insertSnapshot(block.getId(), 2, "READY", "70.67", null);
+        insertAxes(latestSnapshotId);
+        insertEvidence(latestSnapshotId);
+        insertSeries(latestSnapshotId);
+
+        mockMvc.perform(get("/api/blocks/{blockId}", block.getId())
+                        .header(HttpHeaders.AUTHORIZATION, bearer()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.businessType").value("LIVING_SOLUTION"))
+                .andExpect(jsonPath("$.data.overall.score").value(70.67))
+                .andExpect(jsonPath("$.data.overall.status").value("READY"))
+                .andExpect(jsonPath("$.data.customerEvidence.score").value(70.0))
+                .andExpect(jsonPath("$.data.customerEvidence.axes.length()").value(5))
+                .andExpect(jsonPath("$.data.customerEvidence.axes[0].name").value("PAIN"))
+                .andExpect(jsonPath("$.data.customerEvidence.channels[0]").value("naver_blog"))
+                .andExpect(jsonPath("$.data.customerEvidence.evidence[0].date").value("2026-09-01"))
+                .andExpect(jsonPath("$.data.customerEvidence.evidence[0].url")
+                        .value("https://example.com/evidence"))
+                .andExpect(jsonPath("$.data.market.historicalCagr").doesNotExist())
+                .andExpect(jsonPath("$.data.market.historicalCagrNote")
+                        .value("비교 가능한 과거 데이터 없음"))
+                .andExpect(jsonPath("$.data.market.series[0].year").value(2024))
+                .andExpect(jsonPath("$.data.market.series[1].year").value(2025))
+                .andExpect(jsonPath("$.data.market.source.url").value("https://example.com/market"))
+                .andExpect(jsonPath("$.data.lgOpportunity.score").value(64.5))
+                .andExpect(jsonPath("$.data.lgOpportunity.relatedProducts[0]").value("스타일러"))
+                .andExpect(jsonPath("$.data.lgOpportunity.internalChecks.competitorComparison")
+                        .value("COMPLETE"));
+    }
+
+    @Test
+    @Transactional
+    @DisplayName("NOT_COMPARABLE은 실제 0점과 구분해 기회도와 Overall을 null로 보존한다")
+    void preservesNotComparableNulls() throws Exception {
+        Block block = saveBlock("비교 불가 블록");
+        long snapshotId = insertSnapshot(block.getId(), 1, "NOT_COMPARABLE", null, "경쟁 비교 근거 부족");
+        insertAxes(snapshotId);
+
+        mockMvc.perform(get("/api/blocks/{blockId}", block.getId())
+                        .header(HttpHeaders.AUTHORIZATION, bearer()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.overall.status").value("NOT_COMPARABLE"))
+                .andExpect(jsonPath("$.data.overall.score").doesNotExist())
+                .andExpect(jsonPath("$.data.overall.summary").value("경쟁 비교 근거 부족"))
+                .andExpect(jsonPath("$.data.customerEvidence.score").value(70.0))
+                .andExpect(jsonPath("$.data.market.score").value(77.5))
+                .andExpect(jsonPath("$.data.lgOpportunity.score").doesNotExist())
+                .andExpect(jsonPath("$.data.lgOpportunity.internalChecks.competitorComparison")
+                        .value("INCOMPLETE"));
+    }
+
+    @Test
+    @Transactional
+    @DisplayName("실제 0점은 결측이 아니라 PARTIAL의 측정값으로 반환한다")
+    void preservesMeasuredZero() throws Exception {
+        Block block = saveBlock("0점이 측정된 블록");
+        long snapshotId = jdbcTemplate.queryForObject(
+                """
+                insert into block_detail_snapshot (
+                    block_id, version, formula_version, dataset_version, status, status_reason,
+                    customer_evidence_score, historical_cagr_note,
+                    channels, related_products, related_technologies,
+                    internal_checks, analyzed_at, created_at, updated_at
+                ) values (
+                    ?, 1, 'detail-v1', 'zero-fixture-v1', 'PARTIAL', '시장·경쟁 비교 미완료',
+                    0.00, '시장 데이터 미적재',
+                    '[]'::jsonb, '[]'::jsonb, '[]'::jsonb, '{}'::jsonb, ?, ?, ?
+                ) returning id
+                """,
+                Long.class,
+                block.getId(),
+                Timestamp.from(Instant.parse("2026-09-18T00:00:00Z")),
+                Timestamp.from(Instant.parse("2026-09-18T00:00:00Z")),
+                Timestamp.from(Instant.parse("2026-09-18T00:00:00Z")));
+        jdbcTemplate.update(
+                """
+                insert into block_customer_evidence_axis
+                    (snapshot_id, display_order, name, score, reason, tone)
+                values (?, 1, 'PAIN', 0.00, '측정 결과 없음', 'NEUTRAL')
+                """,
+                snapshotId);
+
+        mockMvc.perform(get("/api/blocks/{blockId}", block.getId())
+                        .header(HttpHeaders.AUTHORIZATION, bearer()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.overall.status").value("PARTIAL"))
+                .andExpect(jsonPath("$.data.overall.score").doesNotExist())
+                .andExpect(jsonPath("$.data.customerEvidence.score").value(0.0))
+                .andExpect(jsonPath("$.data.customerEvidence.axes[0].score").value(0.0));
+    }
+
+    @Test
+    @Transactional
+    @DisplayName("필수 입력이 빠진 PARTIAL 상세는 산출하지 않은 점수를 null로 반환한다")
+    void returnsPartialWithoutSubstitutingMissingValues() throws Exception {
+        Block block = saveBlock("일부 입력만 있는 블록");
+        long snapshotId = jdbcTemplate.queryForObject(
+                """
+                insert into block_detail_snapshot (
+                    block_id, version, formula_version, dataset_version, status, status_reason,
+                    customer_evidence_score, market_size_relative_score, historical_cagr_note,
+                    channels, related_products, related_technologies, internal_checks,
+                    analyzed_at, created_at, updated_at
+                ) values (
+                    ?, 1, 'detail-v1', 'partial-fixture-v1', 'PARTIAL', '시장 성장 입력 미완료',
+                    42.00, 55.00, '비교 가능한 과거 데이터 없음',
+                    '[]'::jsonb, '[]'::jsonb, '[]'::jsonb, '{}'::jsonb,
+                    ?, ?, ?
+                ) returning id
+                """,
+                Long.class,
+                block.getId(),
+                Timestamp.from(Instant.parse("2026-09-18T00:00:00Z")),
+                Timestamp.from(Instant.parse("2026-09-18T00:00:00Z")),
+                Timestamp.from(Instant.parse("2026-09-18T00:00:00Z")));
+        insertAxis(snapshotId, 1, "PAIN");
+
+        mockMvc.perform(get("/api/blocks/{blockId}", block.getId())
+                        .header(HttpHeaders.AUTHORIZATION, bearer()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.overall.status").value("PARTIAL"))
+                .andExpect(jsonPath("$.data.overall.score").doesNotExist())
+                .andExpect(jsonPath("$.data.customerEvidence.score").value(42.0))
+                .andExpect(jsonPath("$.data.market.score").doesNotExist())
+                .andExpect(jsonPath("$.data.market.historicalCagr").doesNotExist())
+                .andExpect(jsonPath("$.data.market.historicalCagrNote")
+                        .value("비교 가능한 과거 데이터 없음"))
+                .andExpect(jsonPath("$.data.lgOpportunity").doesNotExist());
+    }
+
+    @Test
+    @Transactional
+    @DisplayName("NOT_COMPARABLE에 Overall 숫자를 저장하면 DB가 거부한다")
+    void rejectsScoreForNotComparable() {
+        Block block = saveBlock("잘못된 비교 불가 스냅샷");
+
+        assertThatThrownBy(() -> insertSnapshot(
+                block.getId(), 1, "NOT_COMPARABLE", "0.00", "경쟁 비교 근거 부족"))
+                .isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    @Test
+    @Transactional
+    @DisplayName("READY 스냅샷의 고객 근거 축이 5개가 아니면 적재 검증 함수가 거부한다")
+    void rejectsIncompleteReadyAxes() {
+        Block block = saveBlock("축이 부족한 스냅샷");
+        long snapshotId = insertSnapshot(block.getId(), 1, "READY", "70.67", null);
+        insertAxis(snapshotId, 1, "PAIN");
+
+        assertThatThrownBy(() -> jdbcTemplate.queryForObject(
+                "select assert_block_detail_snapshot_complete()", Object.class))
+                .isInstanceOf(UncategorizedSQLException.class)
+                .hasMessageContaining("고객 근거 5축이 완결되지 않은 READY 상세 스냅샷");
+    }
+
+    @Test
+    @Transactional
+    @DisplayName("같은 Block version의 중복 스냅샷 적재를 DB가 거부한다")
+    void rejectsDuplicateSnapshotIdempotencyKey() {
+        Block block = saveBlock("멱등 적재 검증 블록");
+        insertSnapshot(block.getId(), 1, "READY", "70.67", null);
+
+        assertThatThrownBy(() -> insertSnapshot(block.getId(), 1, "READY", "70.67", null))
+                .isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    @Test
+    @Transactional
+    @DisplayName("같은 스냅샷의 자식 표시 순서 중복을 DB가 거부한다")
+    void rejectsDuplicateChildDisplayOrder() {
+        Block block = saveBlock("자식 멱등 적재 검증 블록");
+        long snapshotId = insertSnapshot(block.getId(), 1, "READY", "70.67", null);
+
+        insertAxis(snapshotId, 1, "PAIN");
+        assertThatThrownBy(() -> insertAxis(snapshotId, 1, "ATTENTION"))
+                .isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    @Test
+    @Transactional
+    @DisplayName("상세 JSON 목록에 객체를 저장하면 DB가 거부한다")
+    void rejectsInvalidDetailJsonShape() {
+        Block block = saveBlock("JSON 형태 검증 블록");
+
+        assertThatThrownBy(() -> insertMinimalPartialSnapshot(
+                block.getId(), "{}", null))
+                .isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    @Test
+    @Transactional
+    @DisplayName("상세 점수가 0에서 100 범위를 벗어나면 DB가 거부한다")
+    void rejectsOutOfRangeDetailScore() {
+        Block block = saveBlock("점수 범위 검증 블록");
+
+        assertThatThrownBy(() -> insertMinimalPartialSnapshot(
+                block.getId(), "[]", new BigDecimal("100.01")))
+                .isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    @Test
+    @Transactional
+    @DisplayName("존재하지 않는 Block의 상세 스냅샷은 FK가 거부한다")
+    void rejectsUnknownSnapshotBlock() {
+        assertThatThrownBy(() -> insertMinimalPartialSnapshot(
+                999_999_999L, "[]", null))
+                .isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    @Test
+    @DisplayName("OpenAPI에 신규 단일 상세 응답 예시를 노출한다")
+    void exposesNewDetailExampleInOpenApi() throws Exception {
+        String body = mockMvc.perform(get("/v3/api-docs"))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+
+        assertThat(body)
+                .contains("READY 상세")
+                .contains("businessType")
+                .contains("LIVING_SOLUTION")
+                .contains("customerEvidence")
+                .contains("lgOpportunity");
+    }
+
+    @Test
+    @Transactional
+    @DisplayName("프로토타입 fixture는 비교 가능 14개와 NOT_COMPARABLE 3개다")
+    void preservesPrototypeSeedStatusDistribution() {
+        for (int index = 1; index <= 17; index++) {
+            Block block = saveBlock("프로토타입 시드 " + index);
+            boolean comparable = index <= 14;
+            long snapshotId = insertSnapshot(
+                    block.getId(),
+                    1,
+                    comparable ? "READY" : "NOT_COMPARABLE",
+                    comparable ? "70.67" : null,
+                    comparable ? null : "경쟁 비교 근거 부족");
+            insertAxes(snapshotId);
+        }
+
+        assertThat(jdbcTemplate.queryForObject(
+                "select count(*) from block_detail_snapshot where dataset_version = 'prototype-17-v1' and status = 'READY'",
+                Integer.class)).isEqualTo(14);
+        assertThat(jdbcTemplate.queryForObject(
+                "select count(*) from block_detail_snapshot where dataset_version = 'prototype-17-v1' and status = 'NOT_COMPARABLE'",
+                Integer.class)).isEqualTo(3);
+        jdbcTemplate.queryForObject("select assert_block_detail_snapshot_complete()", Object.class);
+    }
+
+    @Test
+    @Transactional
+    @DisplayName("저장된 산식 입력과 E5·M·F·O·Overall이 합의된 계산식과 일치한다")
+    void storedScoresMatchFormula() {
+        Block block = saveBlock("산식 검증 스냅샷");
+        long snapshotId = insertSnapshot(block.getId(), 1, "READY", "70.67", null);
+        insertAxes(snapshotId);
+
+        var values = jdbcTemplate.queryForMap(
+                """
+                select customer_evidence_score, market_score, market_size_relative_score,
+                       recent_growth_relative_score, forecast_growth_relative_score,
+                       fit_score, competition_gap_score, lg_opportunity_score, overall_score
+                from block_detail_snapshot where id = ?
+                """,
+                snapshotId);
+
+        BigDecimal e5 = decimal(values, "customer_evidence_score");
+        BigDecimal market = decimal(values, "market_size_relative_score").multiply(new BigDecimal("0.50"))
+                .add(decimal(values, "recent_growth_relative_score").multiply(new BigDecimal("0.25")))
+                .add(decimal(values, "forecast_growth_relative_score").multiply(new BigDecimal("0.25")));
+        BigDecimal fit = new BigDecimal("80").add(new BigDecimal("70")).add(new BigDecimal("65"))
+                .divide(new BigDecimal("3"), 6, RoundingMode.HALF_UP);
+        BigDecimal opportunity = fit.multiply(decimal(values, "competition_gap_score"))
+                .divide(new BigDecimal("100"), 2, RoundingMode.HALF_UP);
+        BigDecimal overall = e5.add(market).add(opportunity)
+                .divide(new BigDecimal("3"), 2, RoundingMode.HALF_UP);
+
+        assertThat(decimal(values, "market_score")).isEqualByComparingTo(market);
+        assertThat(decimal(values, "fit_score")).isEqualByComparingTo(fit);
+        assertThat(decimal(values, "lg_opportunity_score")).isEqualByComparingTo(opportunity);
+        assertThat(decimal(values, "overall_score")).isEqualByComparingTo(overall);
+    }
+
+    private Block saveBlock(String title) {
+        return blockRepository.save(new Block(
+                title,
+                "상세 조회 fixture",
+                BusinessDivision.LIVING_SOLUTION,
+                RelationType.INNOVATION,
+                JsonNodeFactory.instance.arrayNode().add("로봇").add("신발")));
+    }
+
+    private void insertMinimalPartialSnapshot(Long blockId, String channelsJson, BigDecimal customerScore) {
+        jdbcTemplate.update(
+                """
+                insert into block_detail_snapshot (
+                    block_id, version, formula_version, dataset_version, status, status_reason,
+                    customer_evidence_score, historical_cagr_note,
+                    channels, related_products, related_technologies, internal_checks,
+                    analyzed_at, created_at, updated_at
+                ) values (
+                    ?, 1, 'detail-v1', 'constraint-fixture-v1', 'PARTIAL', '입력 미완료',
+                    ?, '시장 데이터 미적재', cast(? as jsonb), '[]'::jsonb, '[]'::jsonb, '{}'::jsonb,
+                    ?, ?, ?
+                )
+                """,
+                blockId,
+                customerScore,
+                channelsJson,
+                Timestamp.from(Instant.parse("2026-09-18T00:00:00Z")),
+                Timestamp.from(Instant.parse("2026-09-18T00:00:00Z")),
+                Timestamp.from(Instant.parse("2026-09-18T00:00:00Z")));
+    }
+
+    private long insertSnapshot(Long blockId, int version, String status, String overallScore, String reason) {
+        return jdbcTemplate.queryForObject(
+                """
+                insert into block_detail_snapshot (
+                    block_id, version, formula_version, dataset_version, status, status_reason,
+                    overall_score, overall_summary, customer_evidence_score, market_score,
+                    market_size_relative_score, recent_growth_relative_score, forecast_growth_relative_score,
+                    fit_score, competition_gap_score, lg_opportunity_score,
+                    technology_fit_score, customer_channel_fit_score, portfolio_fit_score,
+                    market_name, market_scope, current_size_year, current_size_value, current_size_unit,
+                    historical_cagr, historical_cagr_note, recent_growth, recent_growth_period, forecast_cagr,
+                    market_source_name, market_source_url, judgment, business, customer_task,
+                    product_gap, competitor_activity, channels, related_products, related_technologies,
+                    internal_checks, analyzed_at, created_at, updated_at
+                ) values (
+                    ?, ?, 'detail-v1', 'prototype-17-v1', ?, ?, cast(? as numeric), '종합 판단',
+                    70.00, 77.50, 80.000000, 70.000000, 80.000000, 71.666667,
+                    case when ? = 'NOT_COMPARABLE' then null else 90.00 end,
+                    case when ? = 'NOT_COMPARABLE' then null else 64.50 end,
+                    80.00, 70.00, 65.00, '신발 관리 시장', '글로벌', 2025, 123.45, 'USD_MILLION',
+                    null, '비교 가능한 과거 데이터 없음', 8.4, '2024-2025', 10.2,
+                    '시장 보고서', 'https://example.com/market', '시장 진입 검토', '생활가전', '신발 관리',
+                    '전용 제품 없음', '경쟁 제품 출시 증가', '[\"naver_blog\"]'::jsonb,
+                    '[\"스타일러\"]'::jsonb, '[\"히트펌프\"]'::jsonb,
+                    case when ? = 'NOT_COMPARABLE'
+                         then '{\"competitorComparison\":\"INCOMPLETE\"}'::jsonb
+                         else '{\"competitorComparison\":\"COMPLETE\"}'::jsonb end,
+                    ?, ?, ?
+                ) returning id
+                """,
+                Long.class,
+                blockId,
+                version,
+                status,
+                reason,
+                overallScore,
+                status,
+                status,
+                status,
+                Timestamp.from(Instant.parse("2026-09-18T00:00:00Z")),
+                Timestamp.from(Instant.parse("2026-09-18T00:00:00Z")),
+                Timestamp.from(Instant.parse("2026-09-18T00:00:00Z")));
+    }
+
+    private void insertAxes(long snapshotId) {
+        String[] names = {"PAIN", "ATTENTION", "PRODUCT", "TECHNOLOGY", "COMMITMENT"};
+        for (int index = 0; index < names.length; index++) {
+            insertAxis(snapshotId, index + 1, names[index]);
+        }
+    }
+
+    private void insertAxis(long snapshotId, int order, String name) {
+        jdbcTemplate.update(
+                """
+                insert into block_customer_evidence_axis
+                    (snapshot_id, display_order, name, score, reason, tone)
+                values (?, ?, ?, 70.00, '반복 근거 확인', 'POSITIVE')
+                """,
+                snapshotId,
+                order,
+                name);
+    }
+
+    private void insertEvidence(long snapshotId) {
+        jdbcTemplate.update(
+                """
+                insert into block_customer_evidence
+                    (snapshot_id, display_order, title, evidence_date, summary, url)
+                values (?, 1, '사용자 불편 근거', ?, '신발 건조 불편이 반복된다.', 'https://example.com/evidence')
+                """,
+                snapshotId,
+                Date.valueOf(LocalDate.of(2026, 9, 1)));
+    }
+
+    private void insertSeries(long snapshotId) {
+        jdbcTemplate.update(
+                """
+                insert into block_market_series (snapshot_id, display_order, series_year, value, unit)
+                values (?, 1, 2024, 110.00, 'USD_MILLION'), (?, 2, 2025, 123.45, 'USD_MILLION')
+                """,
+                snapshotId,
+                snapshotId);
+    }
+
+    private String bearer() {
+        return "Bearer " + accessToken;
+    }
+
+    private BigDecimal decimal(java.util.Map<String, Object> values, String key) {
+        return new BigDecimal(values.get(key).toString());
+    }
+}

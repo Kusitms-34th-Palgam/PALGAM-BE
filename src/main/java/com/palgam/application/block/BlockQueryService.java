@@ -1,18 +1,12 @@
 package com.palgam.application.block;
 
 import com.fasterxml.jackson.databind.JsonNode;
-import com.palgam.api.block.dto.AxisAssessmentResponse;
-import com.palgam.api.block.dto.BlockAnalysisResponse;
-import com.palgam.api.block.dto.BlockCommentsResponse;
-import com.palgam.api.block.dto.BlockDetailResponse;
 import com.palgam.api.block.dto.BlockListResponse;
 import com.palgam.api.block.dto.BlockCountsResponse;
 import com.palgam.api.block.dto.BlockSummaryResponse;
 import com.palgam.api.block.dto.MegaTrendResponse;
 import com.palgam.domain.analysis.BlockAnalysis;
 import com.palgam.domain.analysis.BlockAnalysisRepository;
-import com.palgam.domain.analysis.BlockAxisAssessmentRepository;
-import com.palgam.domain.analysis.AxisType;
 import com.palgam.domain.analysis.ScoreStatus;
 import com.palgam.domain.collection.Block;
 import com.palgam.domain.collection.BlockMegaTrend;
@@ -23,14 +17,9 @@ import com.palgam.domain.collection.RelationType;
 import com.palgam.domain.user.BlockCommentCount;
 import com.palgam.domain.user.BookmarkRepository;
 import com.palgam.domain.user.CommentRepository;
-import com.palgam.domain.user.RecentBlockViewRepository;
-import com.palgam.global.error.BusinessException;
-import com.palgam.global.error.ErrorCode;
 import java.math.BigDecimal;
-import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
-import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -58,28 +47,22 @@ public class BlockQueryService {
 
     private final BlockRepository blockRepository;
     private final BlockAnalysisRepository blockAnalysisRepository;
-    private final BlockAxisAssessmentRepository blockAxisAssessmentRepository;
     private final BlockMegaTrendRepository blockMegaTrendRepository;
     private final BookmarkRepository bookmarkRepository;
     private final CommentRepository commentRepository;
-    private final RecentBlockViewRepository recentBlockViewRepository;
     private final AssessmentNoticeFactory assessmentNoticeFactory;
 
     public BlockQueryService(BlockRepository blockRepository,
                              BlockAnalysisRepository blockAnalysisRepository,
-                             BlockAxisAssessmentRepository blockAxisAssessmentRepository,
                              BlockMegaTrendRepository blockMegaTrendRepository,
                              BookmarkRepository bookmarkRepository,
                              CommentRepository commentRepository,
-                             RecentBlockViewRepository recentBlockViewRepository,
                              AssessmentNoticeFactory assessmentNoticeFactory) {
         this.blockRepository = blockRepository;
         this.blockAnalysisRepository = blockAnalysisRepository;
-        this.blockAxisAssessmentRepository = blockAxisAssessmentRepository;
         this.blockMegaTrendRepository = blockMegaTrendRepository;
         this.bookmarkRepository = bookmarkRepository;
         this.commentRepository = commentRepository;
-        this.recentBlockViewRepository = recentBlockViewRepository;
         this.assessmentNoticeFactory = assessmentNoticeFactory;
     }
 
@@ -139,68 +122,6 @@ public class BlockQueryService {
         total += unclassified;
 
         return new BlockCountsResponse(total, counts);
-    }
-
-    /**
-     * Block 상세.
-     *
-     * <p>분석이나 댓글이 없어도 오류가 아니다. 없음은 {@code null}과 빈 배열로 구분한다.
-     */
-    @Transactional
-    public BlockDetailResponse findBlock(Long userId, Long blockId) {
-        Block block = blockRepository.findById(blockId)
-                .orElseThrow(() -> new BusinessException(ErrorCode.BLOCK_NOT_FOUND, Map.of("blockId", blockId)));
-
-        recentBlockViewRepository.upsertViewedAt(userId, blockId, Instant.now());
-
-        BlockAnalysis analysis = blockAnalysisRepository.findLatestByBlockId(blockId).orElse(null);
-        BigDecimal overallScore = analysis == null ? null : analysis.getOverallScore();
-        BigDecimal coverage = analysis == null ? null : analysis.getCoverage();
-        long commentCount = commentRepository.countByBlockId(blockId);
-
-        return new BlockDetailResponse(
-                block.getId(),
-                block.getTitle(),
-                block.getSummary(),
-                block.getBusinessDivision(),
-                megaTrendsByBlockId(List.of(blockId)).getOrDefault(blockId, List.of()),
-                block.getRelationType(),
-                toKeywords(block.getKeywords()),
-                overallScore,
-                coverage,
-                ScoreStatus.of(overallScore, coverage),
-                userId != null && bookmarkRepository.existsByUserIdAndBlockId(userId, blockId),
-                commentCount,
-                toAnalysisResponse(analysis),
-                BlockCommentsResponse.countOnly(commentCount));
-    }
-
-    private BlockAnalysisResponse toAnalysisResponse(BlockAnalysis analysis) {
-        if (analysis == null) {
-            return null;
-        }
-        Map<AxisType, AxisAssessmentResponse> assessedAxes = blockAxisAssessmentRepository
-                .findByBlockAnalysisIdOrderByAxisAsc(analysis.getId()).stream()
-                .collect(Collectors.toMap(
-                        assessment -> assessment.getAxis(),
-                        AxisAssessmentResponse::from,
-                        (left, right) -> left,
-                        () -> new EnumMap<>(AxisType.class)));
-        List<AxisAssessmentResponse> axes = java.util.Arrays.stream(AxisType.values())
-                .map(axis -> assessedAxes.getOrDefault(axis, AxisAssessmentResponse.unassessed(axis)))
-                .toList();
-
-        return new BlockAnalysisResponse(
-                analysis.getId(),
-                analysis.getVersion(),
-                analysis.getAnalyzedAt(),
-                analysis.getOverallScore(),
-                analysis.getCoverage(),
-                ScoreStatus.of(analysis.getOverallScore(), analysis.getCoverage()),
-                JsonNodes.toPlainValue(analysis.getLgConnection()),
-                axes,
-                JsonNodes.toPlainValue(analysis.getWhyTrending()),
-                JsonNodes.toPlainValue(analysis.getCompetitorStartup()));
     }
 
     private BlockSummaryResponse toSummary(Block block,

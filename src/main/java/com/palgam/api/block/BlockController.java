@@ -3,10 +3,13 @@ package com.palgam.api.block;
 import com.palgam.api.block.dto.BlockListResponse;
 import com.palgam.api.block.dto.BlockCountsResponse;
 import com.palgam.api.block.dto.BlockDetailResponse;
+import com.palgam.application.block.BlockDetailQueryService;
 import com.palgam.application.block.BlockQueryService;
 import com.palgam.application.bookmark.BookmarkService;
 import com.palgam.global.common.ApiResponse;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.ExampleObject;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.constraints.Max;
@@ -30,10 +33,14 @@ public class BlockController {
     private static final int MAX_PAGE_SIZE = 100;
 
     private final BlockQueryService blockQueryService;
+    private final BlockDetailQueryService blockDetailQueryService;
     private final BookmarkService bookmarkService;
 
-    public BlockController(BlockQueryService blockQueryService, BookmarkService bookmarkService) {
+    public BlockController(BlockQueryService blockQueryService,
+                           BlockDetailQueryService blockDetailQueryService,
+                           BookmarkService bookmarkService) {
         this.blockQueryService = blockQueryService;
+        this.blockDetailQueryService = blockDetailQueryService;
         this.bookmarkService = bookmarkService;
     }
 
@@ -69,15 +76,71 @@ public class BlockController {
     @Operation(
             summary = "블록 상세 조회",
             description = """
-                    블록 상세와 최신 분석, 5축 평가, 트렌드 근거, 댓글 정보를 조회한다.
-                    분석이나 댓글이 없어도 200으로 응답하며 null과 빈 배열로 구분한다.
-                    댓글 요소 구조는 미확정이라 items는 현재 항상 빈 배열이고 totalCount만 실제 값이다.
-                    """)
+                    고객 근거, 시장, LG 기회도를 한 번에 조회한다.
+                    상세 스냅샷이 없어도 PENDING 상태로 200 응답한다.
+                    카드 펼침과 접힘은 클라이언트가 처리한다.
+                    """,
+            responses = @io.swagger.v3.oas.annotations.responses.ApiResponse(
+                    responseCode = "200",
+                    description = "최신 상세 스냅샷",
+                    content = @Content(examples = @ExampleObject(
+                            name = "READY 상세",
+                            value = """
+                                    {
+                                      "success": true,
+                                      "data": {
+                                        "id": 101,
+                                        "name": "로봇팔을 탑재한 로봇청소기",
+                                        "businessType": "LIVING_SOLUTION",
+                                        "keywords": ["로봇청소기", "로봇팔"],
+                                        "overall": {"score": 70.67, "status": "READY", "summary": "종합 판단"},
+                                        "customerEvidence": {
+                                          "score": 70.00,
+                                          "axes": [
+                                            {"name": "PAIN", "score": 70.00, "reason": "반복 근거 확인", "tone": "POSITIVE"},
+                                            {"name": "ATTENTION", "score": 72.00, "reason": "관심 증가 확인", "tone": "POSITIVE"},
+                                            {"name": "PRODUCT", "score": 68.00, "reason": "제품 사례 확인", "tone": "NEUTRAL"},
+                                            {"name": "TECHNOLOGY", "score": 71.00, "reason": "기술 적용 가능성 확인", "tone": "POSITIVE"},
+                                            {"name": "COMMITMENT", "score": 69.00, "reason": "구매 의향 근거 확인", "tone": "NEUTRAL"}
+                                          ],
+                                          "channels": ["naver_blog"],
+                                          "evidence": [{"title": "사용자 불편 근거", "date": "2026-09-01", "summary": "요약", "url": "https://example.com/evidence"}]
+                                        },
+                                        "market": {
+                                          "score": 77.50,
+                                          "name": "신발 관리 시장",
+                                          "scope": "글로벌",
+                                          "currentSize": {"year": 2025, "value": 123.45, "unit": "USD_MILLION"},
+                                          "historicalCagr": null,
+                                          "historicalCagrNote": "비교 가능한 과거 데이터 없음",
+                                          "recentGrowth": 8.4,
+                                          "recentGrowthPeriod": "2024-2025",
+                                          "forecastCagr": 10.2,
+                                          "series": [{"year": 2025, "value": 123.45, "unit": "USD_MILLION"}],
+                                          "source": {"name": "시장 보고서", "url": "https://example.com/market"}
+                                        },
+                                        "lgOpportunity": {
+                                          "score": 64.50,
+                                          "judgment": "시장 진입 검토",
+                                          "technologyFit": 80.00,
+                                          "customerChannelFit": 70.00,
+                                          "portfolioFit": 65.00,
+                                          "business": "생활가전",
+                                          "customerTask": "신발 관리",
+                                          "productGap": "전용 제품 없음",
+                                          "competitorActivity": "경쟁 제품 출시 증가",
+                                          "relatedProducts": ["스타일러"],
+                                          "relatedTechnologies": ["히트펌프"],
+                                          "internalChecks": {"competitorComparison": "COMPLETE"}
+                                        }
+                                      }
+                                    }
+                                    """))))
     @SecurityRequirement(name = "bearerAuth")
     public ApiResponse<BlockDetailResponse> findBlock(
             @AuthenticationPrincipal Long memberId,
             @PathVariable Long blockId) {
-        return ApiResponse.ok(blockQueryService.findBlock(memberId, blockId));
+        return ApiResponse.ok(blockDetailQueryService.findBlock(memberId, blockId));
     }
 
     @PostMapping("/{blockId}/bookmark")

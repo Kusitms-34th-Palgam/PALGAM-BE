@@ -120,6 +120,26 @@ class PositioningMapControllerIntegrationTest {
 
     @Test
     @Transactional
+    @DisplayName("블록 상세 스냅샷이 있어도 포지셔닝맵은 기존 3C X Y 좌표를 사용한다")
+    void detailSnapshotDoesNotChangePositioningCoordinates() throws Exception {
+        Block first = saveBlock("상세 점수와 좌표가 분리된 첫 블록");
+        Block second = saveBlock("상세 점수와 좌표가 분리된 둘째 블록");
+        long runId = insertRun("detail-independent-positioning", GENERATED_AT);
+        insertCoordinate(runId, first.getId(), "READY", "84.68", "39.45");
+        insertCoordinate(runId, second.getId(), "READY", "20.00", "80.00");
+        insertDetailSnapshot(first.getId(), "99.99");
+        insertDetailSnapshot(second.getId(), "1.00");
+
+        mockMvc.perform(preview(first.getId(), second.getId()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.blocks[0].relativeX").value(0.846800))
+                .andExpect(jsonPath("$.data.blocks[0].relativeY").value(0.394500))
+                .andExpect(jsonPath("$.data.blocks[1].relativeX").value(0.200000))
+                .andExpect(jsonPath("$.data.blocks[1].relativeY").value(0.800000));
+    }
+
+    @Test
+    @Transactional
     @DisplayName("좌표를 만들 수 없는 블록은 좌표가 null이고 사유가 coordinateStatus로 전달된다")
     void previewExplainsMissingCoordinates() throws Exception {
         Block ready = saveBlock("좌표 있는 블록");
@@ -456,6 +476,28 @@ class PositioningMapControllerIntegrationTest {
                 x == null ? null : new BigDecimal(x),
                 y == null ? null : new BigDecimal(y),
                 status);
+    }
+
+    private void insertDetailSnapshot(long blockId, String customerEvidenceScore) {
+        jdbcTemplate.update(
+                """
+                insert into block_detail_snapshot (
+                    block_id, version, formula_version, dataset_version, status, status_reason,
+                    customer_evidence_score, historical_cagr_note,
+                    channels, related_products, related_technologies, internal_checks,
+                    analyzed_at, created_at, updated_at
+                ) values (
+                    ?, 1, 'detail-v1', 'positioning-regression-v1', 'PARTIAL', '시장·기회도 입력 미완료',
+                    cast(? as numeric), '시장 데이터 미적재',
+                    '[]'::jsonb, '[]'::jsonb, '[]'::jsonb, '{}'::jsonb,
+                    ?, ?, ?
+                )
+                """,
+                blockId,
+                customerEvidenceScore,
+                Timestamp.from(Instant.parse("2026-09-19T00:00:00Z")),
+                Timestamp.from(Instant.parse("2026-09-19T00:00:00Z")),
+                Timestamp.from(Instant.parse("2026-09-19T00:00:00Z")));
     }
 
     private Block saveBlock(String title) {

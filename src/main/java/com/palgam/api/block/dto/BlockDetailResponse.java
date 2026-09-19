@@ -1,28 +1,80 @@
 package com.palgam.api.block.dto;
 
-import com.palgam.domain.analysis.ScoreStatus;
-import com.palgam.domain.collection.RelationType;
+import com.palgam.domain.analysis.BlockDetailStatus;
 import com.palgam.domain.common.BusinessDivision;
+import io.swagger.v3.oas.annotations.media.Schema;
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.List;
 
-/**
- * @param analysis 최신 분석. 분석 이력이 없으면 {@code null}이며 오류가 아니다.
- */
+/** 블록 상세의 단일 응답. 카드 펼침/접힘은 프런트가 처리한다. */
 public record BlockDetailResponse(
         Long id,
-        String title,
-        String summary,
-        BusinessDivision businessDivision,
-        List<MegaTrendResponse> megaTrends,
-        RelationType relationType,
+        String name,
+        @Schema(
+                description = "기존 Block의 사업부 코드. 표시명이나 축약 코드로 변환하지 않는다.",
+                example = "LIVING_SOLUTION")
+        BusinessDivision businessType,
         List<String> keywords,
-        BigDecimal overallScore,
-        BigDecimal coverage,
-        ScoreStatus scoreStatus,
-        boolean bookmarked,
-        long commentCount,
-        BlockAnalysisResponse analysis,
-        BlockCommentsResponse comments
+        Overall overall,
+        CustomerEvidence customerEvidence,
+        Market market,
+        LgOpportunity lgOpportunity
 ) {
+    public record Overall(BigDecimal score, BlockDetailStatus status, String summary) {
+    }
+
+    public record CustomerEvidence(
+            BigDecimal score,
+            List<Axis> axes,
+            List<String> channels,
+            List<Evidence> evidence
+    ) {
+    }
+
+    public record Axis(String name, BigDecimal score, String reason, String tone) {
+    }
+
+    public record Evidence(String title, LocalDate date, String summary, String url) {
+    }
+
+    public record Market(
+            BigDecimal score,
+            String name,
+            String scope,
+            CurrentSize currentSize,
+            BigDecimal historicalCagr,
+            String historicalCagrNote,
+            BigDecimal recentGrowth,
+            String recentGrowthPeriod,
+            BigDecimal forecastCagr,
+            List<SeriesPoint> series,
+            Source source
+    ) {
+    }
+
+    public record CurrentSize(Integer year, BigDecimal value, String unit) {
+    }
+
+    public record SeriesPoint(Integer year, BigDecimal value, String unit) {
+    }
+
+    public record Source(String name, String url) {
+    }
+
+    public record LgOpportunity(
+            BigDecimal score,
+            String judgment,
+            BigDecimal technologyFit,
+            BigDecimal customerChannelFit,
+            BigDecimal portfolioFit,
+            String business,
+            String customerTask,
+            String productGap,
+            String competitorActivity,
+            List<String> relatedProducts,
+            List<String> relatedTechnologies,
+            Object internalChecks
+    ) {
+    }
 }
