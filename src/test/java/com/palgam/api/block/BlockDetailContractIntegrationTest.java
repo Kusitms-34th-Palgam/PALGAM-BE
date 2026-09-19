@@ -2,6 +2,7 @@ package com.palgam.api.block;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -87,10 +88,10 @@ class BlockDetailContractIntegrationTest {
                 .andExpect(jsonPath("$.data.name").value("상세 적재 전 블록"))
                 .andExpect(jsonPath("$.data.businessType").value("LIVING_SOLUTION"))
                 .andExpect(jsonPath("$.data.overall.status").value("PENDING"))
-                .andExpect(jsonPath("$.data.overall.score").doesNotExist())
-                .andExpect(jsonPath("$.data.customerEvidence").doesNotExist())
-                .andExpect(jsonPath("$.data.market").doesNotExist())
-                .andExpect(jsonPath("$.data.lgOpportunity").doesNotExist());
+                .andExpect(jsonPath("$.data.overall.score").value(nullValue()))
+                .andExpect(jsonPath("$.data.customerEvidence").value(nullValue()))
+                .andExpect(jsonPath("$.data.market").value(nullValue()))
+                .andExpect(jsonPath("$.data.lgOpportunity").value(nullValue()));
 
         assertThat(recentBlockViewRepository.countByUserIdAndBlockId(userId, block.getId())).isOne();
     }

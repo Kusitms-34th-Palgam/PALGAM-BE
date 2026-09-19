@@ -96,7 +96,13 @@ public class BlockController {
                                         "overall": {"score": 70.67, "status": "READY", "summary": "종합 판단"},
                                         "customerEvidence": {
                                           "score": 70.00,
-                                          "axes": [{"name": "PAIN", "score": 70.00, "reason": "반복 근거 확인", "tone": "POSITIVE"}],
+                                          "axes": [
+                                            {"name": "PAIN", "score": 70.00, "reason": "반복 근거 확인", "tone": "POSITIVE"},
+                                            {"name": "ATTENTION", "score": 72.00, "reason": "관심 증가 확인", "tone": "POSITIVE"},
+                                            {"name": "PRODUCT", "score": 68.00, "reason": "제품 사례 확인", "tone": "NEUTRAL"},
+                                            {"name": "TECHNOLOGY", "score": 71.00, "reason": "기술 적용 가능성 확인", "tone": "POSITIVE"},
+                                            {"name": "COMMITMENT", "score": 69.00, "reason": "구매 의향 근거 확인", "tone": "NEUTRAL"}
+                                          ],
                                           "channels": ["naver_blog"],
                                           "evidence": [{"title": "사용자 불편 근거", "date": "2026-09-01", "summary": "요약", "url": "https://example.com/evidence"}]
                                         },

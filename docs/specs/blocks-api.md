@@ -281,7 +281,11 @@ Python이 이 값을 산출해 저장하고 Spring은 그대로 반환한다. �
       "customerEvidence": {
         "score": 70.0,
         "axes": [
-          {"name": "PAIN", "score": 70.0, "reason": "반복 근거 확인", "tone": "POSITIVE"}
+          {"name": "PAIN", "score": 70.0, "reason": "반복 근거 확인", "tone": "POSITIVE"},
+          {"name": "ATTENTION", "score": 72.0, "reason": "관심 증가 확인", "tone": "POSITIVE"},
+          {"name": "PRODUCT", "score": 68.0, "reason": "제품 사례 확인", "tone": "NEUTRAL"},
+          {"name": "TECHNOLOGY", "score": 71.0, "reason": "기술 적용 가능성 확인", "tone": "POSITIVE"},
+          {"name": "COMMITMENT", "score": 69.0, "reason": "구매 의향 근거 확인", "tone": "NEUTRAL"}
         ],
         "channels": ["naver_blog"],
         "evidence": [
