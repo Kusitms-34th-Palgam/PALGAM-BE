@@ -12,6 +12,12 @@ import com.palgam.api.block.dto.MegaTrendResponse;
 import com.palgam.domain.analysis.BlockAnalysis;
 import com.palgam.domain.analysis.BlockAnalysisRepository;
 import com.palgam.domain.analysis.BlockAxisAssessmentRepository;
+import com.palgam.domain.analysis.BlockCustomerEvidenceAxisRepository;
+import com.palgam.domain.analysis.BlockCustomerEvidenceRepository;
+import com.palgam.domain.analysis.BlockDetailSnapshot;
+import com.palgam.domain.analysis.BlockDetailSnapshotRepository;
+import com.palgam.domain.analysis.BlockMarketSeriesRepository;
+import com.palgam.domain.analysis.DetailSnapshotStatus;
 import com.palgam.domain.analysis.AxisType;
 import com.palgam.domain.analysis.ScoreStatus;
 import com.palgam.domain.collection.Block;
@@ -59,6 +65,10 @@ public class BlockQueryService {
     private final BlockRepository blockRepository;
     private final BlockAnalysisRepository blockAnalysisRepository;
     private final BlockAxisAssessmentRepository blockAxisAssessmentRepository;
+    private final BlockDetailSnapshotRepository blockDetailSnapshotRepository;
+    private final BlockCustomerEvidenceAxisRepository blockCustomerEvidenceAxisRepository;
+    private final BlockCustomerEvidenceRepository blockCustomerEvidenceRepository;
+    private final BlockMarketSeriesRepository blockMarketSeriesRepository;
     private final BlockMegaTrendRepository blockMegaTrendRepository;
     private final BookmarkRepository bookmarkRepository;
     private final CommentRepository commentRepository;
@@ -68,6 +78,10 @@ public class BlockQueryService {
     public BlockQueryService(BlockRepository blockRepository,
                              BlockAnalysisRepository blockAnalysisRepository,
                              BlockAxisAssessmentRepository blockAxisAssessmentRepository,
+                             BlockDetailSnapshotRepository blockDetailSnapshotRepository,
+                             BlockCustomerEvidenceAxisRepository blockCustomerEvidenceAxisRepository,
+                             BlockCustomerEvidenceRepository blockCustomerEvidenceRepository,
+                             BlockMarketSeriesRepository blockMarketSeriesRepository,
                              BlockMegaTrendRepository blockMegaTrendRepository,
                              BookmarkRepository bookmarkRepository,
                              CommentRepository commentRepository,
@@ -76,6 +90,10 @@ public class BlockQueryService {
         this.blockRepository = blockRepository;
         this.blockAnalysisRepository = blockAnalysisRepository;
         this.blockAxisAssessmentRepository = blockAxisAssessmentRepository;
+        this.blockDetailSnapshotRepository = blockDetailSnapshotRepository;
+        this.blockCustomerEvidenceAxisRepository = blockCustomerEvidenceAxisRepository;
+        this.blockCustomerEvidenceRepository = blockCustomerEvidenceRepository;
+        this.blockMarketSeriesRepository = blockMarketSeriesRepository;
         this.blockMegaTrendRepository = blockMegaTrendRepository;
         this.bookmarkRepository = bookmarkRepository;
         this.commentRepository = commentRepository;
@@ -153,26 +171,37 @@ public class BlockQueryService {
 
         recentBlockViewRepository.upsertViewedAt(userId, blockId, Instant.now());
 
-        BlockAnalysis analysis = blockAnalysisRepository.findLatestByBlockId(blockId).orElse(null);
-        BigDecimal overallScore = analysis == null ? null : analysis.getOverallScore();
-        BigDecimal coverage = analysis == null ? null : analysis.getCoverage();
-        long commentCount = commentRepository.countByBlockId(blockId);
+        BlockDetailSnapshot snapshot = blockDetailSnapshotRepository
+                .findFirstByBlockIdOrderByVersionDesc(blockId).orElse(null);
+        return toDetailResponse(block, snapshot);
+    }
 
-        return new BlockDetailResponse(
-                block.getId(),
-                block.getTitle(),
-                block.getSummary(),
-                block.getBusinessDivision(),
-                megaTrendsByBlockId(List.of(blockId)).getOrDefault(blockId, List.of()),
-                block.getRelationType(),
-                toKeywords(block.getKeywords()),
-                overallScore,
-                coverage,
-                ScoreStatus.of(overallScore, coverage),
-                userId != null && bookmarkRepository.existsByUserIdAndBlockId(userId, blockId),
-                commentCount,
-                toAnalysisResponse(analysis),
-                BlockCommentsResponse.countOnly(commentCount));
+    private BlockDetailResponse toDetailResponse(Block block, BlockDetailSnapshot snapshot) {
+        if (snapshot == null) {
+            return new BlockDetailResponse(block.getId(), block.getTitle(), block.getBusinessDivision(),
+                    toKeywords(block.getKeywords()), new BlockDetailResponse.Overall(null, DetailSnapshotStatus.PENDING, null),
+                    null, null, null);
+        }
+        var axes = blockCustomerEvidenceAxisRepository.findBySnapshotIdOrderByDisplayOrderAsc(snapshot.getId()).stream()
+                .map(axis -> new BlockDetailResponse.Axis(axis.getName(), axis.getScore(), axis.getReason(), axis.getTone())).toList();
+        var evidence = blockCustomerEvidenceRepository.findBySnapshotIdOrderByDisplayOrderAsc(snapshot.getId()).stream()
+                .map(item -> new BlockDetailResponse.Evidence(item.getTitle(), item.getEvidenceDate(), item.getSummary(), item.getUrl())).toList();
+        var series = blockMarketSeriesRepository.findBySnapshotIdOrderByDisplayOrderAsc(snapshot.getId()).stream()
+                .map(item -> new BlockDetailResponse.Series(item.getSeriesYear(), item.getValue(), item.getUnit())).toList();
+        var customerEvidence = new BlockDetailResponse.CustomerEvidence(snapshot.getCustomerEvidenceScore(), axes,
+                JsonNodes.toStringList(snapshot.getChannels()), evidence);
+        var market = new BlockDetailResponse.Market(snapshot.getMarketScore(), snapshot.getMarketName(), snapshot.getMarketScope(),
+                new BlockDetailResponse.CurrentSize(snapshot.getCurrentSizeYear(), snapshot.getCurrentSizeValue(), snapshot.getCurrentSizeUnit()),
+                snapshot.getHistoricalCagr(), snapshot.getHistoricalCagrNote(), snapshot.getRecentGrowth(), snapshot.getRecentGrowthPeriod(),
+                snapshot.getForecastCagr(), series, new BlockDetailResponse.Source(snapshot.getMarketSourceName(), snapshot.getMarketSourceUrl()));
+        var opportunity = new BlockDetailResponse.LgOpportunity(snapshot.getLgOpportunityScore(), snapshot.getJudgment(),
+                snapshot.getTechnologyFitScore(), snapshot.getCustomerChannelFitScore(), snapshot.getPortfolioFitScore(), snapshot.getBusiness(),
+                snapshot.getCustomerTask(), snapshot.getProductGap(), snapshot.getCompetitorActivity(),
+                JsonNodes.toStringList(snapshot.getRelatedProducts()), JsonNodes.toStringList(snapshot.getRelatedTechnologies()),
+                JsonNodes.toPlainValue(snapshot.getInternalChecks()));
+        return new BlockDetailResponse(block.getId(), block.getTitle(), block.getBusinessDivision(), toKeywords(block.getKeywords()),
+                new BlockDetailResponse.Overall(snapshot.getOverallScore(), snapshot.getStatus(), snapshot.getOverallSummary()),
+                customerEvidence, market, opportunity);
     }
 
     private BlockAnalysisResponse toAnalysisResponse(BlockAnalysis analysis) {

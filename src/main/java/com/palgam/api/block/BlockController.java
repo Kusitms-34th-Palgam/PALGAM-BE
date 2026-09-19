@@ -6,6 +6,9 @@ import com.palgam.api.block.dto.BlockDetailResponse;
 import com.palgam.application.block.BlockQueryService;
 import com.palgam.global.common.ApiResponse;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.ExampleObject;
+import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.constraints.Max;
@@ -64,10 +67,17 @@ public class BlockController {
     @Operation(
             summary = "블록 상세 조회",
             description = """
-                    블록 상세와 최신 분석, 5축 평가, 트렌드 근거, 댓글 정보를 조회한다.
-                    분석이나 댓글이 없어도 200으로 응답하며 null과 빈 배열로 구분한다.
-                    댓글 요소 구조는 미확정이라 items는 현재 항상 빈 배열이고 totalCount만 실제 값이다.
+                    최신 상세 스냅샷 하나를 단일 응답으로 반환한다. Spring은 점수를 계산하거나 보정하지 않는다.
+                    스냅샷이 없으면 PENDING과 null 섹션으로 200을 반환한다.
                     """)
+    @ApiResponses(@io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "단일 상세 스냅샷 응답",
+            content = @Content(examples = @ExampleObject(name = "readyDetail", value = """
+                    {"success":true,"data":{"id":101,"name":"블록명","businessType":"LIVING_SOLUTION",
+                    "keywords":["키워드"],"overall":{"score":72.34,"status":"READY","summary":"종합 판단"},
+                    "customerEvidence":{"score":70.0,"axes":[],"channels":[],"evidence":[]},
+                    "market":{"score":75.0,"historicalCagr":null,"historicalCagrNote":"비교 가능한 과거 데이터 없음","series":[]},
+                    "lgOpportunity":{"score":71.5,"relatedProducts":[],"relatedTechnologies":[],"internalChecks":{}}}}
+                    """))))
     @SecurityRequirement(name = "bearerAuth")
     public ApiResponse<BlockDetailResponse> findBlock(
             @AuthenticationPrincipal Long memberId,
