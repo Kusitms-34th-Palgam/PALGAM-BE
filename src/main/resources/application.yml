@@ -21,6 +21,10 @@ spring:
     enabled: true
     locations: classpath:db/migration
 
+# Nginx가 전달하는 원래 Host/HTTPS 정보를 Swagger와 리다이렉트 URL 생성에 반영한다.
+server:
+  forward-headers-strategy: framework
+
 jwt:
   # 로컬 전용 기본값. 운영은 JWT_SECRET 환경변수로 반드시 덮어쓴다. HS256이라 최소 32바이트 필요.
   secret: ${JWT_SECRET:local-dev-only-jwt-secret-change-me-32bytes-min}
