@@ -192,7 +192,9 @@
 ### 1. API 설명
 
 - **GET** `/api/blocks/{blockId}`
-- 특정 블록의 상세 정보와 최신 분석 결과, 축별 평가, 트렌드 근거 및 댓글 정보를 조회한다.
+- 특정 블록의 고객 근거, 시장, LG 기회도 평가를 한 번에 조회한다. 카드 펼침·접힘은 프런트가 처리한다.
+- Python이 저장한 최신 `block_detail_snapshot.version`을 조회하며 Spring은 점수를 재계산하지 않는다.
+- 기존 `block_analysis.overall_score`는 목록의 조사 우선순위 점수로 유지한다. 상세의 `overall.score`는 E5/M/O 평균이며 서로 다른 계약이다.
 - 조회에 성공하면 해당 로그인 사용자의 최근 본 시각을 서버 현재 시각으로 저장하거나 갱신한다. 이 부수 효과는 응답 본문을 바꾸지 않는다.
 
 ### 2. Query Params
@@ -221,45 +223,29 @@
 
 ### 5. Response Body
 
-| 필드명 | 타입 | 설명 |
-| --- | --- | --- |
-| id | `number` | 블록 ID |
-| title | `string` | 블록 제목 |
-| summary | `string \| null` | 블록 요약 |
-| businessDivision | `string` | 사업부 코드 |
-| megaTrends | `MegaTrend[]` | 연결된 메가 트렌드 목록 |
-| relationType | `string \| null` | 연관성 유형 |
-| keywords | `string[]` | 키워드 목록 |
-| overallScore | `number \| null` | 종합 점수. `0`~`100` |
-| coverage | `number \| null` | 점수 계산에 포함된 축 가중치의 합 |
-| scoreStatus | `string` | 점수 상태. `PENDING` / `PARTIAL` / `SCORED` |
-| bookmarked | `boolean` | 로그인 사용자의 북마크 여부 |
-| commentCount | `number` | 댓글 수 |
-| analysis | `Analysis \| null` | 최신 분석 정보. 분석 이력이 없으면 `null` |
-| analysis.id | `number` | 분석 ID |
-| analysis.version | `number` | 분석 버전 |
-| analysis.analyzedAt | `string` | 분석 완료 일시 |
-| analysis.overallScore | `number \| null` | 해당 분석의 종합 점수 |
-| analysis.coverage | `number \| null` | 점수 계산에 포함된 축 가중치의 합 |
-| analysis.scoreStatus | `string` | 점수 상태 |
-| analysis.lgConnection | `LgConnection \| null` | LG 관점 판단 결과. 아직 판단하지 않았으면 `null`. **빈 객체를 쓰지 않는다** |
-| analysis.lgConnection.type | `string` | 기회·위협 판단 배지. `relationType`과 **다른 개념**이다. 값 목록 확정 필요 |
-| analysis.lgConnection.ownedTechnologies | `string[]` | 보유 기술 설명 목록 |
-| analysis.lgConnection.ownedProducts | `string[]` | 보유 제품 유무 설명 목록 |
-| analysis.axes | `Axis[]` | 5축 평가 목록 |
-| analysis.axes[].axis | `string` | `PAIN` / `ATTENTION` / `PRODUCT` / `TECHNOLOGY` / `COMMITMENT` |
-| analysis.axes[].score | `number \| null` | 축별 점수. `1`~`4`. 근거 부족이면 `null` |
-| analysis.axes[].status | `string` | 근거 상태. `UNASSESSED` / `INSUFFICIENT` / `SUPPORTED` / `MIXED` / `COUNTER_ONLY` |
-| analysis.axes[].rationale | `string \| null` | 평가 근거 |
-| analysis.whyTrending | `Evidence[]` | 트렌드 주목 근거 목록. **판정된 축마다 최대 1개**이며 0~5개. 없으면 빈 배열 |
-| analysis.whyTrending[].text | `string` | 근거 설명 |
-| analysis.whyTrending[].sourceUrl | `string \| null` | 출처 URL. 여러 근거를 종합한 서술이면 `null` |
-| analysis.competitorStartup | `Evidence[]` | 경쟁사·스타트업 동향 목록. **현재 파이프라인은 전부 빈 배열을 저장한다** |
-| analysis.competitorStartup[].text | `string` | 동향 설명 |
-| analysis.competitorStartup[].sourceUrl | `string \| null` | 출처 URL |
-| comments | `Comments` | 댓글 정보 |
-| comments.totalCount | `number` | 전체 댓글 수 |
-| comments.items | `Comment[]` | 댓글 목록 |
+최상위 필드는 `id`, `name`, `businessType`, `keywords`, `overall`, `customerEvidence`, `market`, `lgOpportunity`다.
+
+`businessType`은 기존 Block의 `business_division`이며 `LIVING_SOLUTION`,
+`KITCHEN_SOLUTION`, `BUILTIN_COOKING`, `COMPONENT_SOLUTION` 중 하나다.
+
+| 필드 | 타입 | 설명 |
+|---|---|---|
+| `overall` | `object` | `score`, `status`, `summary` |
+| `customerEvidence` | `object \| null` | `score`, 5개 `axes(name/score/reason/tone)`, `channels`, `evidence(title/date/summary/url)` |
+| `market` | `object \| null` | `score`, `name`, `scope`, `currentSize(year/value/unit)`, CAGR/성장률, `series`, `source(name/url)` |
+| `lgOpportunity` | `object \| null` | `score`, `judgment`, 3개 fit, 사업·고객 과업·제품 공백·경쟁 활동, 관련 제품·기술, 내부 점검 결과 |
+
+상태는 `PENDING`, `PARTIAL`, `READY`, `NOT_COMPARABLE`이다. 신규 상세가 없는 Block은 200으로 `overall.score=null`, `overall.status=PENDING`, 나머지 세 섹션은 `null`을 반환한다. 존재하지 않는 Block만 404 `BLOCK_001`이다.
+
+### 산식과 결측
+
+- `E5 = 고객 근거 5축 평균`
+- `M = 0.50 × 시장규모 상대점수 + 0.25 × 최근성장 상대점수 + 0.25 × 전망성장 상대점수`
+- `F = (technologyFit + customerChannelFit + portfolioFit) / 3`
+- `O = F × 경쟁공백 / 100`
+- `Overall = mean(E5, M, O)`
+
+Python이 이 값을 산출해 저장하고 Spring은 그대로 반환한다. 결측을 0으로 대치하지 않는다. 필수 입력이 없으면 해당 결과와 Overall은 `null`이고 `PARTIAL`이다. 과거 CAGR을 구할 수 없으면 `historicalCagr=null`과 사유가 있는 `historicalCagrNote`를 함께 반환한다. 경쟁 비교가 불완전하면 경쟁공백, O, Overall은 `null`이며 상태는 `NOT_COMPARABLE`이다. `0.00`은 실제 측정값이다.
 
 - mock data
 
@@ -268,63 +254,57 @@
     "success": true,
     "data": {
       "id": 101,
-      "title": "로봇팔을 탑재한 로봇청소기 — Roborock Saros Z70",
-      "summary": "로봇팔로 물체를 옮기는 청소 기능을 조사한 후보입니다.",
-      "businessDivision": "LIVING_SOLUTION",
-      "megaTrends": [
-        { "code": "SMART_HOME", "name": "스마트홈·자동화" }
-      ],
-      "relationType": "INNOVATION",
-      "keywords": ["로봇청소기", "로봇팔", "Saros Z70"],
-      "overallScore": 54.76,
-      "coverage": 0.7,
-      "scoreStatus": "PARTIAL",
-      "bookmarked": false,
-      "commentCount": 0,
-      "analysis": {
-        "id": 1101,
-        "version": 4,
-        "analyzedAt": "2026-09-12T13:15:06Z",
-        "overallScore": 54.76,
-        "coverage": 0.7,
-        "scoreStatus": "PARTIAL",
-        "lgConnection": {
-          "type": "OPPORTUNITY",
-          "ownedTechnologies": [
-            "히트펌프 저온건조 기술 (트롬 건조기 라인 적용 중)"
-          ],
-          "ownedProducts": [
-            "없음. 신발 전용 소형 건조기 제품은 아직 없음"
-          ]
-        },
+      "name": "로봇팔을 탑재한 로봇청소기",
+      "businessType": "LIVING_SOLUTION",
+      "keywords": ["로봇청소기", "로봇팔"],
+      "overall": {
+        "score": 70.67,
+        "status": "READY",
+        "summary": "고객 근거와 시장 성장성, LG 기회도가 모두 확인됩니다."
+      },
+      "customerEvidence": {
+        "score": 70.0,
         "axes": [
-          {
-            "axis": "PAIN",
-            "score": 3,
-            "status": "SUPPORTED",
-            "rationale": "신발 건조 불편 언급이 커뮤니티에서 반복 확인된다."
-          }
+          {"name": "PAIN", "score": 70.0, "reason": "반복 근거 확인", "tone": "POSITIVE"}
         ],
-        "whyTrending": [
+        "channels": ["naver_blog"],
+        "evidence": [
           {
-            "text": "러닝·아웃도어 인구 증가로 신발 관리 니즈가 확대.",
-            "sourceUrl": "https://example.com/source-1"
-          }
-        ],
-        "competitorStartup": [
-          {
-            "text": "N사, UV 살균 기능 신발건조기 출시",
-            "sourceUrl": "https://example.com/competitor-n"
-          },
-          {
-            "text": "스타트업 D, 신발 전용 미니 드라이 목표액 320% 달성",
-            "sourceUrl": "https://example.com/startup-d"
+            "title": "사용자 불편 근거",
+            "date": "2026-09-01",
+            "summary": "청소 전 물체를 치우는 불편이 반복됩니다.",
+            "url": "https://example.com/evidence"
           }
         ]
       },
-      "comments": {
-        "totalCount": 0,
-        "items": []
+      "market": {
+        "score": 77.5,
+        "name": "가정용 서비스 로봇 시장",
+        "scope": "글로벌",
+        "currentSize": {"year": 2025, "value": 123.45, "unit": "USD_MILLION"},
+        "historicalCagr": null,
+        "historicalCagrNote": "비교 가능한 과거 데이터 없음",
+        "recentGrowth": 8.4,
+        "recentGrowthPeriod": "2024-2025",
+        "forecastCagr": 10.2,
+        "series": [
+          {"year": 2025, "value": 123.45, "unit": "USD_MILLION"}
+        ],
+        "source": {"name": "시장 보고서", "url": "https://example.com/market"}
+      },
+      "lgOpportunity": {
+        "score": 64.5,
+        "judgment": "시장 진입 검토",
+        "technologyFit": 80.0,
+        "customerChannelFit": 70.0,
+        "portfolioFit": 65.0,
+        "business": "생활가전",
+        "customerTask": "청소 전 정리 자동화",
+        "productGap": "물체 조작 기능 공백",
+        "competitorActivity": "경쟁 제품 출시 증가",
+        "relatedProducts": ["코드제로 로봇청소기"],
+        "relatedTechnologies": ["장애물 인식"],
+        "internalChecks": {"competitorComparison": "COMPLETE"}
       }
     }
   }
@@ -332,7 +312,9 @@
 
 ---
 
-## 데이터 의미
+## 목록 점수 데이터 의미
+
+아래 값은 `GET /api/blocks` 목록의 기존 조사 우선순위 점수 계약이다. 상세 응답의 `overall`과 합치지 않는다.
 
 | 필드 | 의미 |
 |---|---|
@@ -344,9 +326,6 @@
 | `coverage` | 점수 계산에 포함된 축 가중치의 합. 미측정 축은 0으로 치환하지 않고 분자·분모 양쪽에서 제외한다 |
 | `relationType = null` | 연관성 미분류. 개수 조회에서는 `UNCLASSIFIED`로 집계한다 |
 | `axes[].score = null` | 근거 부족. 그 이유는 `status`가 구분한다 |
-| `analysis = null` | 분석 이력이 없는 블록. 오류가 아니다 |
-| `whyTrending = []` | 근거가 수집되지 않음. `null`과 구분한다 |
-| `lgConnection = null` | 아직 판단하지 않음. 빈 객체는 "판단했으나 내용 없음"이라 의미가 다르므로 쓰지 않는다 |
 | `totalCount` (목록) | 전체 블록 수. 현재 페이지 건수가 아니다 |
 | `totalCount` (개수 조회) | `UNCLASSIFIED`를 포함한 전체 블록 수. `counts`의 합과 같다 |
 
@@ -386,9 +365,7 @@
 | 상황 | 동작 |
 |---|---|
 | 결과 0건 | 200. `items: []`, `totalCount: 0` |
-| 분석 이력 없는 블록 상세 | 200. `analysis: null`, `scoreStatus: "PENDING"` |
-| `lgConnection`이 아직 없음 | 200. `analysis.lgConnection: null` |
-| 댓글 없는 블록 | 200. `comments.items: []`, `comments.totalCount: 0` |
+| 상세 스냅샷 없는 블록 | 200. `overall.status: "PENDING"`, 상세 섹션은 `null` |
 | 존재하지 않는 `blockId` | 404 `BLOCK_001`. 최근 본 기록을 만들지 않음 |
 | `page`·`size` 값이 유효 범위를 벗어남 | 400 `COMMON_001` |
 | 인증 토큰이 없거나 유효하지 않음 | 401 `AUTH_002` |
@@ -401,13 +378,10 @@
 | 401 | `AUTH_002` | 인증이 필요하거나 토큰이 유효하지 않음 |
 | 404 | `BLOCK_001` | 요청한 블록이 존재하지 않음 |
 
-## 파이프라인과 합의된 사항
+## 기존 목록 파이프라인과 합의된 사항
 
 PALGAM-AI 파이프라인과 아래를 확정했다. 변경하려면 양쪽 합의가 필요하다.
 
-- `whyTrending`·`competitorStartup`은 `[{ text, sourceUrl }]` 배열이다. `sourceUrl`은 nullable이다.
-- `competitorStartup`은 현재 전 블록이 빈 배열이다. 화면은 이 섹션이 비는 것을 전제한다.
-- `lgConnection`은 현재 전 블록이 `null`이다. 없을 때 빈 객체를 쓰지 않는다.
 - `overallScore`는 `0`~`100`이며 측정된 축만으로 계산한다. `0.00`은 측정값이고 `null`만 미산출이다.
 - `business_division`은 `LIVING_SOLUTION`/`KITCHEN_SOLUTION`/`BUILTIN_COOKING`/`COMPONENT_SOLUTION` 4종이다.
 - 현재 적재 SQL은 Block 17건을 모두 저장한다. 3C 좌표에서만 제외되는 `NOT_COMPARABLE` 시드 3건도 발굴 후보로 노출하기 위해 `LIVING_SOLUTION`으로 저장하며, 최신 분석은 `overallScore: null`, `coverage: null`, 5축 `UNASSESSED`다.
@@ -418,9 +392,7 @@ PALGAM-AI 파이프라인과 아래를 확정했다. 변경하려면 양쪽 합�
 
 구현 전에 결론이 필요한 항목이다. 임의로 정하지 않는다.
 
-1. **`lgConnection.type` 값 목록** — 기능명세서 [3.2.1]의 "기회/위협 등 판단 배지"에 해당하며, 같은 문서에서 배지 기준이 미확정(🔶OPEN)이다. `relationType`(`FUTURE`/`INNOVATION`/`STABLE`/`EXPANSION`)과 **다른 축의 판단**이므로 어휘가 겹치지 않아야 한다.
-2. **`comments.items` 요소 구조** — 작성자·내용·시각 필드와 조회 건수 상한. 별도 댓글 Spec으로 분리할지 함께 정한다.
-3. **목록 필터** — 현재 계약에는 `page`·`size`만 있다. 기능명세서 [1.3.x], [1.4.1]의 사업부·연관성·검색 필터는 후속 범위로 분리한다.
+1. **목록 필터** — 현재 계약에는 `page`·`size`만 있다. 기능명세서 [1.3.x], [1.4.1]의 사업부·연관성·검색 필터는 후속 범위로 분리한다.
 
 ## Acceptance Criteria
 
@@ -431,10 +403,10 @@ PALGAM-AI 파이프라인과 아래를 확정했다. 변경하려면 양쪽 합�
 - [ ] `coverage < 1.00`이면 `PARTIAL`, `= 1.00`이면 `SCORED`로 반환된다.
 - [ ] `GET /api/blocks/counts`가 5개 유형을 모두 반환하고, 0건 유형도 생략하지 않으며, `counts`의 합이 `totalCount`와 같다.
 - [ ] `relationType`이 `null`인 블록이 `UNCLASSIFIED`로만 집계된다.
-- [ ] `GET /api/blocks/{blockId}`가 최신 분석·5축 평가·근거·댓글 정보를 함께 반환한다.
+- [ ] `GET /api/blocks/{blockId}`가 최신 고객 근거·시장·LG 기회도를 한 번에 반환한다.
 - [ ] 존재하는 Block의 상세 조회가 사용자·Block 조합당 최근 본 행을 하나만 만들고, 재조회 시 `viewedAt`만 갱신한다.
 - [ ] 목록·개수 조회와 존재하지 않는 Block 상세 조회가 최근 본 기록을 만들거나 갱신하지 않는다.
-- [ ] 분석·댓글이 없어도 200으로 응답하며 `null`과 빈 배열이 구분된다.
+- [ ] 상세 스냅샷이 없어도 200 `PENDING`으로 응답하며 `null`과 실제 0점이 구분된다.
 - [ ] 존재하지 않는 `blockId`는 404 `BLOCK_001`을 반환한다.
 - [ ] 위 동작이 DB fixture 기반 테스트로 검증되며 Python 파이프라인·외부 API·AI 호출 없이 통과한다.
 

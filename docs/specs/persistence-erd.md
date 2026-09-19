@@ -9,6 +9,8 @@ Python이 수집·분석한 `Block` 데이터를 Flyway가 관리하는 공유 P
 
 스키마 변경의 소유자는 PALGAM-BE Flyway다. Python과 Spring은 아래 테이블·컬럼·문자열 값·시간대 계약을 함께 사용한다. 모든 PK는 `BIGINT`이며 DB identity가 발급한다. 신규 행 INSERT 시 Python과 Spring 모두 `id`를 직접 지정하지 않는다.
 
+전체 테이블 관계와 V1–V9 변경 내역은 [`PALGAM 통합 ERD 명세`](../erd/palgam-integrated-erd.md)에서 함께 확인한다.
+
 ## 동작
 
 ### 관계와 조회 의미
@@ -35,7 +37,14 @@ Python은 고정된 `MegaTrend.code` 목록을 AI 입력에 포함하고, 최대
 |  | `name` | `VARCHAR(100)`, 표시 이름 |
 |  | `email` | `VARCHAR(255)` UNIQUE NULL |
 |  | `business_division` | `VARCHAR(30)` NULL, BusinessDivision 계약 |
+|  | `password_hash` | `VARCHAR(100)`, 단방향 비밀번호 해시 |
 |  | `last_visited_at` | `TIMESTAMPTZ` NULL |
+|  | `created_at`, `updated_at` | `TIMESTAMPTZ` |
+| `refresh_tokens` | `id` | `BIGINT` PK, DB identity |
+|  | `user_id` | `BIGINT` FK → `users.id` |
+|  | `token_hash` | `VARCHAR(255)` UNIQUE, 원문 토큰을 저장하지 않음 |
+|  | `expires_at` | `TIMESTAMPTZ`, 만료 시각 |
+|  | `revoked_at` | `TIMESTAMPTZ` NULL, 폐기 시각 |
 |  | `created_at`, `updated_at` | `TIMESTAMPTZ` |
 | `block` | `id` | `BIGINT` PK, DB identity |
 |  | `title` | `VARCHAR(200)`, 카드 제목 |
@@ -259,9 +268,10 @@ Python은 고정된 `MegaTrend.code` 목록을 AI 입력에 포함하고, 최대
 | 담당 | 쓰는 테이블 | 책임 |
 |---|---|---|
 | Python | `block`, `block_analysis`, `block_axis_assessment`, `block_evidence`, `block_mega_trend` | 수집·분석·AI 분류 결과를 저장한다. 한 소스 실패가 다른 소스 저장을 중단시키지 않으며 수집 상태는 별도 수집 계약을 따른다. |
+| Python | `block_detail_snapshot`, `block_customer_evidence_axis`, `block_customer_evidence`, `block_market_series` | 블록 상세의 버전별 점수·근거·시장 시계열을 멱등하게 저장한다. Spring은 최신 버전을 읽기만 한다. |
 | Python | `competitive_positioning_run`, `competitive_company`, `competitive_observation`, `competitive_observation_evidence`, `competitive_positioning_coordinate` | 3C 관측과 좌표를 저장한다. Block 적재와 같은 방식으로 **멱등한 생성 SQL**을 만들고, 운영자가 `psql`로 실행한다. 파이프라인은 DB 드라이버를 직접 쓰지 않는다. |
 | Spring | — | 3C 테이블에 쓰지 않는다. 좌표를 다시 계산하거나 보정하지 않고 조회만 한다. |
-| Spring | `users`, `bookmark`, `comment`, `recent_block_view`, `positioning_map`, `positioning_map_block`, `weekly_insight` | 사용자 기능과 주간 요약을 저장한다. `block` 또는 `block_mega_trend`의 AI 분류를 재실행하거나 수정하지 않는다. |
+| Spring | `users`, `refresh_tokens`, `bookmark`, `comment`, `recent_block_view`, `positioning_map`, `positioning_map_block`, `weekly_insight` | 인증, 사용자 기능과 주간 요약을 저장한다. `block` 또는 `block_mega_trend`의 AI 분류를 재실행하거나 수정하지 않는다. |
 | Flyway 초기 데이터 | `channel`, `mega_trend` | 참조 목록을 삽입·버전 관리한다. |
 
 ## 예외 처리
@@ -292,6 +302,8 @@ Python은 고정된 `MegaTrend.code` 목록을 AI 입력에 포함하고, 최대
 - [ ] 뉴스 관측이 카테고리 질의와 기능 질의를 각각 보존하고, 같은 실행을 다시 적재해도 관측·좌표 행이 늘지 않는다.
 - [ ] 좌표 판정과 좌표 유무가 일치하며, `LOW_ACTIVITY`의 Y와 비교 불가 판정의 X·Y가 저장되지 않는다.
 - [ ] 3C 테이블이 `block_analysis`·`block_axis_assessment`를 참조하지 않아 좌표가 5축 점수에 합산될 수 없다.
+- [ ] 상세 스냅샷이 `(block_id, version)`으로 멱등 저장되고 기존 상세 API가 가장 큰 `version`만 조회한다.
+- [ ] `READY` 상세 스냅샷은 필수 점수와 정확히 5개의 고객 근거 축을 가지며, `NOT_COMPARABLE`은 비교 불가 사유와 내부 검증 결과를 보존한다.
 
 ## 프로토타입 범위 밖
 
@@ -301,7 +313,25 @@ Python은 고정된 `MegaTrend.code` 목록을 AI 입력에 포함하고, 최대
 - 다국어 MegaTrend 표시명
 - 프런트 treemap 타일의 자동 계산 좌표 저장
 
+## 블록 상세 프로토타입 스냅샷
+
+`block_detail_snapshot`은 고객 근거(E5), 시장(M), fit(F), 경쟁공백, LG 기회도(O), 신규 Overall을 버전별로 저장한다. `block_analysis.overall_score`는 기존 5축 조사 우선순위 점수이므로 재사용하거나 덮어쓰지 않는다. 최신 상세는 Block별 가장 큰 `version` 한 건이다.
+
+- `block_customer_evidence_axis`: 스냅샷별 고객 근거 5축과 표시 순서를 정규화한다.
+- `block_customer_evidence`: 제목·날짜·요약·원본 URL을 보존한다. URL digest는 중복 인덱스에만 쓴다.
+- `block_market_series`: 연도·값·단위와 표시 순서를 정규화한다.
+- `channels`, `related_products`, `related_technologies`는 문자열 배열 JSONB, `internal_checks`는 객체 JSONB다. 개별 요소를 조회하지 않고 파이프라인 원형과 순서를 보존해야 하는 값만 JSONB로 둔다.
+
+Python은 네 테이블을 `(block_id, version)` 기준으로 멱등 적재하고 `formula_version`, `dataset_version`, `analyzed_at`을 남긴다. Spring은 읽기만 하며 점수 계산·결측 보정·AI 호출을 하지 않는다. 스키마와 제약은 PALGAM-BE Flyway가 단일 소유한다.
+
+상태는 `PENDING/PARTIAL/READY/NOT_COMPARABLE`이다. 모든 점수의 `NULL`은 모름이고 실제 `0`과 다르다. `READY`는 E5/M/F/경쟁공백/O/Overall을 모두 가져야 한다. `NOT_COMPARABLE`은 경쟁공백/O/Overall이 `NULL`이고 사유가 필수다. `historical_cagr`가 `NULL`이면 사유가 필수다.
+
+`PENDING`은 E5/M/F/경쟁공백/O/Overall을 모두 `NULL`로 둔다. `PARTIAL`은 일부 측정값을 보존할 수 있지만 Overall은 `NULL`이다. M은 시장 상대점수 3개가 모두 있을 때만, F는 fit 원점수 3개가 모두 있을 때만, O는 F와 경쟁공백이 모두 있을 때만, Overall은 E5/M/O가 모두 있을 때만 값을 가질 수 있도록 Flyway CHECK로 결측 대치를 차단한다.
+
+시장 점수의 재현을 위해 `market_size_relative_score`, `recent_growth_relative_score`, `forecast_growth_relative_score`도 스냅샷에 함께 저장한다. `READY` 스냅샷의 고객 근거 축은 정확히 5개여야 하며 AI 적재 트랜잭션은 COMMIT 직전에 `SELECT assert_block_detail_snapshot_complete();`를 호출한다.
+
 ## 관련 문서
 
 - ERD 원문: 2026-09-12 작성 `PALGAM 프로토타입 ERD 명세`
+- 최신 통합 관계도: [`docs/erd/palgam-integrated-erd.md`](../erd/palgam-integrated-erd.md)
 - 공통 원칙: [`docs/GROUND_RULES.md`](../GROUND_RULES.md)
