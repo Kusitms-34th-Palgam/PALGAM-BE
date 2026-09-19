@@ -315,11 +315,14 @@ class BlockDetailContractIntegrationTest {
     @Test
     @DisplayName("OpenAPI에 신규 단일 상세 응답 예시를 노출한다")
     void exposesNewDetailExampleInOpenApi() throws Exception {
-        String body = mockMvc.perform(get("/v3/api-docs"))
+        String body = mockMvc.perform(get("/v3/api-docs")
+                        .header("X-Forwarded-Proto", "https")
+                        .header("X-Forwarded-Host", "palgam.kr"))
                 .andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
 
         assertThat(body)
+                .contains("\"url\":\"https://palgam.kr\"")
                 .contains("READY 상세")
                 .contains("businessType")
                 .contains("LIVING_SOLUTION")
