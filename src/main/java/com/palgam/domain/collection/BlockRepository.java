@@ -1,5 +1,6 @@
 package com.palgam.domain.collection;
 
+import com.palgam.domain.common.BusinessDivision;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -54,4 +55,41 @@ public interface BlockRepository extends JpaRepository<Block, Long> {
             """)
     List<BlockRelationTypeCreatedAt> findRelationTypeAndCreatedAtBetween(
             @Param("start") Instant start, @Param("end") Instant end);
+
+    /**
+     * 대시보드 주목할 시드 순위용. 최신 분석에 {@code overallScore}가 있는 Block만 대상이다
+     * (미산출 Block은 순위에 아예 안 넣는다 — "높은 점수 상위 4개"에 점수 없는 게 낄 수 없다).
+     * {@code businessDivision}이 {@code null}이면 전체 사업부를 대상으로 한다.
+     */
+    @Query("""
+            select new com.palgam.domain.collection.BlockTopSignalRow(b.id, b.title, b.relationType, ba.overallScore)
+            from Block b
+            join BlockAnalysis ba on ba.block = b
+              and ba.version = (
+                  select max(latest.version) from BlockAnalysis latest where latest.block = b
+              )
+            where ba.overallScore is not null
+              and (:businessDivision is null or b.businessDivision = :businessDivision)
+            order by ba.overallScore desc, b.id desc
+            """)
+    List<BlockTopSignalRow> findTopByLatestOverallScore(
+            @Param("businessDivision") BusinessDivision businessDivision, Pageable pageable);
+
+    /**
+     * 주어진 Block들에 대해, 어떤 시점({@code asOf}) 기준으로 "그때까지의 최신" 분석의
+     * {@code overallScore}. 그 시점보다 나중에 생긴 분석은 무시한다 — 7일 전 대비 증감
+     * 계산에 쓴다. 그 시점 이전에 분석 이력이 없는 Block은 결과에서 빠진다(호출 측에서
+     * null로 취급).
+     */
+    @Query("""
+            select new com.palgam.domain.collection.BlockScoreAsOf(ba.block.id, ba.overallScore)
+            from BlockAnalysis ba
+            where ba.block.id in :blockIds
+              and ba.analyzedAt <= :asOf
+              and ba.version = (
+                  select max(latest.version) from BlockAnalysis latest
+                  where latest.block.id = ba.block.id and latest.analyzedAt <= :asOf
+              )
+            """)
+    List<BlockScoreAsOf> findLatestScoreAsOf(@Param("blockIds") List<Long> blockIds, @Param("asOf") Instant asOf);
 }
