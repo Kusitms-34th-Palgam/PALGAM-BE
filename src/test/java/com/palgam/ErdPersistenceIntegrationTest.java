@@ -81,6 +81,65 @@ class ErdPersistenceIntegrationTest {
 
     @Test
     @Transactional
+    @DisplayName("상세 스냅샷 17개 fixture는 READY 14개와 NOT_COMPARABLE 3개를 분리하고 READY 5축을 검증한다")
+    void validatesDetailSnapshotFixtureAndReadyAxes() {
+        String marker = "detail-fixture-" + System.nanoTime();
+        for (int index = 0; index < 17; index++) {
+            Long blockId = jdbcTemplate.queryForObject("""
+                    insert into block (title, business_division, keywords, created_at, updated_at)
+                    values (?, 'LIVING_SOLUTION', '[]'::jsonb, now(), now()) returning id
+                    """, Long.class, marker + "-block-" + index);
+            boolean ready = index < 14;
+            Long snapshotId = jdbcTemplate.queryForObject("""
+                    insert into block_detail_snapshot (
+                        block_id, version, formula_version, dataset_version, status, status_reason,
+                        overall_score, customer_evidence_score, market_score, fit_score,
+                        competition_gap_score, lg_opportunity_score, historical_cagr_note,
+                        channels, related_products, related_technologies, internal_checks,
+                        analyzed_at, created_at, updated_at
+                    ) values (?, 1, 'fixture-v1', ?, ?, ?, ?, ?, ?, ?, ?, ?, '과거 CAGR 비교 데이터 없음',
+                        '[]'::jsonb, '[]'::jsonb, '[]'::jsonb, '{}'::jsonb, now(), now(), now()) returning id
+                    """, Long.class, blockId, marker, ready ? "READY" : "NOT_COMPARABLE",
+                    ready ? null : "비교군 누락", ready ? new BigDecimal("60.00") : null,
+                    ready ? new BigDecimal("60.00") : null, ready ? new BigDecimal("60.00") : null,
+                    ready ? new BigDecimal("60.00") : null, ready ? new BigDecimal("60.00") : null,
+                    ready ? new BigDecimal("60.00") : null);
+            if (ready) {
+                for (int axis = 1; axis <= 5; axis++) {
+                    jdbcTemplate.update("""
+                            insert into block_customer_evidence_axis (snapshot_id, display_order, name, score)
+                            values (?, ?, ?, 60.00)
+                            """, snapshotId, axis, "axis-" + axis);
+                }
+            }
+        }
+
+        assertThat(jdbcTemplate.queryForObject("""
+                select count(*) from block_detail_snapshot where dataset_version = ? and status = 'READY'
+                """, Integer.class, marker)).isEqualTo(14);
+        assertThat(jdbcTemplate.queryForObject("""
+                select count(*) from block_detail_snapshot where dataset_version = ? and status = 'NOT_COMPARABLE'
+                """, Integer.class, marker)).isEqualTo(3);
+        jdbcTemplate.execute("select assert_block_detail_ready_axes()");
+    }
+
+    @Test
+    @Transactional
+    @DisplayName("상세 스냅샷은 비교 불가 점수와 JSON 형태 및 CAGR null 사유를 DB 제약으로 구분한다")
+    void rejectsInvalidDetailSnapshotContract() {
+        long blockId = insertBlock("invalid detail snapshot", null);
+
+        assertThatThrownBy(() -> jdbcTemplate.update("""
+                insert into block_detail_snapshot (
+                    block_id, version, formula_version, dataset_version, status, status_reason, overall_score,
+                    channels, related_products, related_technologies, internal_checks, analyzed_at, created_at, updated_at
+                ) values (?, 1, 'v1', 'invalid', 'NOT_COMPARABLE', null, 0,
+                    '{}'::jsonb, '[]'::jsonb, '[]'::jsonb, '{}'::jsonb, now(), now(), now())
+                """, blockId)).isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    @Test
+    @Transactional
     @DisplayName("Block을 JPA로 저장하면 JSONB 원형과 DB identity 및 auditing 시간이 보존된다")
     void persistsBlockJsonAndAuditingFields() {
         JsonNode keywords = JsonNodeFactory.instance.arrayNode()

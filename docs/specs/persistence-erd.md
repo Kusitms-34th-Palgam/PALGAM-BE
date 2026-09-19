@@ -293,6 +293,38 @@ Python은 고정된 `MegaTrend.code` 목록을 AI 입력에 포함하고, 최대
 - [ ] 좌표 판정과 좌표 유무가 일치하며, `LOW_ACTIVITY`의 Y와 비교 불가 판정의 X·Y가 저장되지 않는다.
 - [ ] 3C 테이블이 `block_analysis`·`block_axis_assessment`를 참조하지 않아 좌표가 5축 점수에 합산될 수 없다.
 
+## 상세 스냅샷 계약 (Issue #43)
+
+### 테이블과 경계
+
+| 테이블 | 역할 | 적재 주체 |
+|---|---|---|
+| `block_detail_snapshot` | 버전별 상세 평가 헤더·점수·시장·LG 기회·JSON 목록 | Python |
+| `block_customer_evidence_axis` | E5의 순서 있는 5개 고객 근거 축 | Python |
+| `block_customer_evidence` | 고객 근거의 제목·날짜·요약·원문 URL | Python |
+| `block_market_series` | 비교·정렬 가능한 시장 시계열 | Python |
+
+- Flyway가 PK/FK/UNIQUE/CHECK/인덱스를 단독 소유하며 Spring은 위 테이블을 조회만 한다.
+- `block_detail_snapshot`의 idempotency key는 `(block_id, version)`이다. 재적재는 자식 행을 한 트랜잭션에서 완전 교체하거나 새 버전을 추가한다. 부분 갱신을 조회에 노출하지 않는다.
+- 기존 `block_analysis.overall_score`는 목록의 기존 5축 우선순위 점수이고, `block_detail_snapshot.overall_score`는 E5/M/O의 상세 Overall이다. 두 값은 절대 재사용하거나 덮어쓰지 않는다.
+- `block.title`, `block.business_division`, `block.keywords`는 상세 응답으로 매핑할 뿐 새 헤더 테이블에 중복 저장하지 않는다.
+
+### 제약과 시간 의미
+
+- 스냅샷 `version >= 1`, 상태는 `PENDING`, `PARTIAL`, `READY`, `NOT_COMPARABLE`만 허용한다. 모든 점수는 `NULL` 또는 `0..100`이며 0은 결측값이 아니다.
+- `READY`는 E5/M/F/경쟁공백/O/Overall을 모두 가져야 한다. READY의 정확히 5개 축 여부는 `assert_block_detail_ready_axes()`를 적재 트랜잭션의 COMMIT 직전에 호출해 검증한다.
+- `NOT_COMPARABLE`은 경쟁공백/O/Overall이 NULL이고 비어 있지 않은 `status_reason`을 가진다. 경쟁 비교 상세 사유는 `internal_checks.competitorComparison`에 보존한다.
+- `historical_cagr`가 NULL이면 비어 있지 않은 `historical_cagr_note`가 필수다. 역사 CAGR은 M의 직접 입력이 아니므로 이 결측은 허용한다.
+- `channels`, `related_products`, `related_technologies`는 JSON 배열, `internal_checks`는 JSON 객체다. 검색·조인·검증 대상인 축·근거·시계열은 JSONB가 아닌 행으로 정규화한다.
+- `analyzed_at`은 AI 분석 확정 시각, `created_at`/`updated_at`은 Python 적재 감사 시각이다. 모두 UTC `TIMESTAMPTZ`이며 Spring auditing이 채우지 않는다.
+- 최신 조회는 `(block_id, version DESC)`, 운영 추적은 `(dataset_version, status)`와 `analyzed_at DESC` 인덱스를 사용한다. 모든 자식 FK와 표시 순서도 인덱싱한다. 고객 근거 중복은 `(snapshot_id, md5(url))`으로 막되 URL 원문은 TEXT로 보존한다.
+
+### 적재·롤백
+
+- Python은 formula/dataset 버전과 산식 입력·결과·근거를 확정해 저장한다. Spring은 계산, 외부 API/AI 호출, null 보정을 하지 않는다.
+- 상세 데이터가 없는 기존 Block은 API에서 PENDING으로 읽힌다. 애플리케이션 롤백은 새 테이블을 남긴 채 이전 BE로 되돌릴 수 있으며, 운영 데이터가 생긴 뒤 down migration/drop을 자동 수행하지 않는다.
+- 적재 오류는 새 버전으로 재적재한다. 과거 스냅샷/근거 행을 UPDATE·DELETE해서 결과를 덮어쓰지 않는다.
+
 ## 프로토타입 범위 밖
 
 - 메가 트렌드 생성·수정 관리자 화면
