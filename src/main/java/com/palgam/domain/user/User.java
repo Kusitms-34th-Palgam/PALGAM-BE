@@ -4,6 +4,7 @@ import lombok.*;
 
 import jakarta.persistence.*;
 import com.palgam.domain.common.BaseEntity;
+import com.palgam.domain.common.BusinessDivision;
 import java.time.Instant;
 
 /** PALGAM에 로그인한 사용자. */
@@ -26,20 +27,29 @@ public class User extends BaseEntity {
     @Column(name = "email", length = 255, unique = true)
     private String email;
 
+    @Enumerated(EnumType.STRING)
     @Column(name = "business_division", length = 30)
-    private String businessDivision;
+    private BusinessDivision businessDivision;
 
     @Column(name = "last_visited_at")
     private Instant lastVisitedAt;
 
-    public User(String lgUserId, String name, String email, String businessDivision) {
+    @Column(name = "password_hash", length = 100, nullable = false)
+    private String passwordHash;
+
+    public User(String lgUserId, String name, String email, BusinessDivision businessDivision, String passwordHash) {
         this.lgUserId = lgUserId;
         this.name = name;
         this.email = email;
         this.businessDivision = businessDivision;
+        this.passwordHash = passwordHash;
     }
 
     public void updateLastVisitedAt(Instant lastVisitedAt) {
         this.lastVisitedAt = lastVisitedAt;
+    }
+
+    public void changeBusinessDivision(BusinessDivision businessDivision) {
+        this.businessDivision = businessDivision;
     }
 }

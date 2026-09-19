@@ -1,0 +1,436 @@
+# 블록 조회 API 명세
+
+> 시드 풀 목록·연관성 배지·상세 패널이 사용하는 Block 조회 계약이다.
+> 모든 응답은 `ApiResponse` 형식인 `{ "success": true, "data": ... }`를 사용한다.
+
+## 공통 규칙
+
+- 세 엔드포인트 모두 **인증이 필요하다.** `SecurityConfig`의 `permitAll` 목록에 포함하지 않는다.
+- Python 파이프라인이 저장한 `block`, `block_analysis`, `block_axis_assessment`, `block_mega_trend`를 조회만 한다. Spring은 수집·분석을 수행하지 않는다.
+- `overallScore`는 Block의 **최신 `version`** `block_analysis` 값이다. 분석 이력이 없으면 `null`이며 `scoreStatus`가 `PENDING`이다.
+- **`overallScore`가 `0.00`인 것과 `null`인 것은 다르다.** `0.00`은 측정된 값이고 `null`만 미산출이다. `score == null || score == 0` 같은 falsy 검사로 묶지 않는다.
+- 점수는 **측정된 축만으로 계산한 부분 점수일 수 있다.** `coverage`가 계산에 포함된 축 가중치의 합(0.00~1.00)이며, `scoreStatus`가 이를 `PARTIAL`/`SCORED`로 구분한다.
+- `relationType`이 `null`인 Block은 미분류다. 목록에서는 `null`로 내려가고, 개수 집계에서는 `UNCLASSIFIED`로 센다.
+- `bookmarked`, `commentCount`는 로그인 사용자 기준이다. 소유자 판단은 인증 컨텍스트로 하며 요청에서 `userId`를 받지 않는다.
+- 존재하는 Block의 상세 조회가 200으로 완료되면 로그인 사용자와 Block 조합의 `recent_block_view`를 기록한다. 같은 조합을 다시 조회하면 행을 늘리지 않고 `viewedAt`만 최신 시각으로 갱신한다.
+- 목록·개수 조회와 실패한 상세 조회는 최근 본 기록을 남기지 않는다. 최근 본의 보관 기간과 표시 개수는 `recent-signals` 기능에서 별도로 정한다.
+- 시각은 ISO-8601 UTC 문자열로 반환한다.
+
+---
+
+## 1. 블록 목록 조회
+
+### 1. API 설명
+
+- **GET** `/api/blocks`
+- 블록 목록을 페이지 단위로 조회한다. 각 블록의 기본 정보, 연관성 유형, 메가 트렌드, 점수 및 사용자 활동 정보를 반환한다.
+
+### 2. Query Params
+
+| 필드명 | 타입 | 필수 | 설명 |
+| --- | --- | --- | --- |
+| page | `number` | N | 페이지 번호. 0부터 시작하며 기본값 `0` |
+| size | `number` | N | 페이지당 조회 건수. 기본값 `20`, 최대 `100` |
+
+기본 정렬은 최신 분석의 `overallScore` **내림차순**이다. `overallScore`가 `null`인 미산출 블록은 마지막에 둔다. 같은 점수는 `id` 내림차순으로 정렬한다. 페이지가 겹치거나 빠지지 않도록 이 순서를 고정한다.
+
+### 3. Path Params
+
+| 필드명 | 타입 | 설명 |
+| --- | --- | --- |
+| 없음 | 없음 | 없음 |
+
+### 4. Request Body
+
+| 필드명 | 타입 | 설명 |
+| --- | --- | --- |
+| 없음 | 없음 | 없음 |
+
+- mock data
+
+  ```json
+  없음
+  ```
+
+### 5. Response Body
+
+| 필드명 | 타입 | 설명 |
+| --- | --- | --- |
+| items | `Block[]` | 블록 목록 |
+| items[].id | `number` | 블록 ID |
+| items[].title | `string` | 블록 제목 |
+| items[].summary | `string \| null` | 블록 요약 |
+| items[].businessDivision | `string` | 사업부 코드 |
+| items[].megaTrends | `MegaTrend[]` | 연결된 메가 트렌드 목록. 0~2개 |
+| items[].megaTrends[].code | `string` | 메가 트렌드 코드 |
+| items[].megaTrends[].name | `string` | 메가 트렌드명 |
+| items[].relationType | `string \| null` | 연관성 유형. 미분류면 `null` |
+| items[].keywords | `string[]` | 키워드 목록 |
+| items[].overallScore | `number \| null` | 최신 분석의 종합 점수. `0`~`100`. 미산출이면 `null` |
+| items[].coverage | `number \| null` | 점수 계산에 포함된 축 가중치의 합. `0.00`~`1.00`. 점수가 `null`이면 `null` |
+| items[].scoreStatus | `string` | 점수 상태. `PENDING` / `PARTIAL` / `SCORED` |
+| items[].bookmarked | `boolean` | 로그인 사용자의 북마크 여부 |
+| items[].commentCount | `number` | 댓글 수 |
+| items[].analyzedAt | `string \| null` | 최신 분석 완료 일시. 분석 전이면 `null` |
+| totalCount | `number` | 전체 블록 수 |
+| page | `number` | 현재 페이지 번호 |
+| size | `number` | 페이지당 조회 건수 |
+| assessmentNotice | `string \| null` | 목록 수준 안내 문구. 조건은 아래 "목록 안내 문구" 참고. 해당 없으면 `null` |
+
+- mock data
+
+  ```json
+  {
+    "success": true,
+    "data": {
+      "items": [
+        {
+          "id": 101,
+          "title": "로봇팔을 탑재한 로봇청소기 — Roborock Saros Z70",
+          "summary": "로봇팔로 물체를 옮기는 청소 기능을 조사한 후보입니다.",
+          "businessDivision": "LIVING_SOLUTION",
+          "megaTrends": [
+            { "code": "SMART_HOME", "name": "스마트홈·자동화" }
+          ],
+          "relationType": "INNOVATION",
+          "keywords": ["로봇청소기", "로봇팔", "Saros Z70"],
+          "overallScore": 54.76,
+          "coverage": 0.7,
+          "scoreStatus": "PARTIAL",
+          "bookmarked": false,
+          "commentCount": 0,
+          "analyzedAt": "2026-09-14T03:30:00Z"
+        },
+        {
+          "id": 99,
+          "title": "분석 대기 중인 블록",
+          "summary": "아직 분석 결과가 저장되지 않았습니다.",
+          "businessDivision": "LIVING_SOLUTION",
+          "megaTrends": [],
+          "relationType": null,
+          "keywords": ["분석 대기"],
+          "overallScore": null,
+          "coverage": null,
+          "scoreStatus": "PENDING",
+          "bookmarked": false,
+          "commentCount": 0,
+          "analyzedAt": null
+        }
+      ],
+      "totalCount": 2,
+      "page": 0,
+      "size": 20,
+      "assessmentNotice": "현재 점수는 일부 축만 측정한 조사 우선순위입니다. 완결된 사업성 점수가 아닙니다."
+    }
+  }
+  ```
+
+---
+
+## 2. 연관성 유형별 블록 개수 조회
+
+### 1. API 설명
+
+- **GET** `/api/blocks/counts`
+- LG 연관성 유형별 블록 수를 조회한다. 아직 연관성 유형이 정해지지 않은 블록은 `UNCLASSIFIED`로 집계한다.
+
+### 2. Query Params
+
+| 필드명 | 타입 | 설명 |
+| --- | --- | --- |
+| 없음 | 없음 | 없음 |
+
+### 3. Path Params
+
+| 필드명 | 타입 | 설명 |
+| --- | --- | --- |
+| 없음 | 없음 | 없음 |
+
+### 4. Request Body
+
+| 필드명 | 타입 | 설명 |
+| --- | --- | --- |
+| 없음 | 없음 | 없음 |
+
+- mock data
+
+  ```json
+  없음
+  ```
+
+### 5. Response Body
+
+| 필드명 | 타입 | 설명 |
+| --- | --- | --- |
+| totalCount | `number` | 전체 블록 수 |
+| counts | `RelationTypeCount[]` | 연관성 유형별 블록 수 |
+| counts[].relationType | `string` | `FUTURE` / `INNOVATION` / `STABLE` / `EXPANSION` / `UNCLASSIFIED` |
+| counts[].count | `number` | 해당 유형의 블록 수 |
+
+- mock data
+
+  ```json
+  {
+    "success": true,
+    "data": {
+      "totalCount": 45,
+      "counts": [
+        { "relationType": "FUTURE", "count": 8 },
+        { "relationType": "INNOVATION", "count": 12 },
+        { "relationType": "STABLE", "count": 10 },
+        { "relationType": "EXPANSION", "count": 9 },
+        { "relationType": "UNCLASSIFIED", "count": 6 }
+      ]
+    }
+  }
+  ```
+
+---
+
+## 3. 블록 상세 조회
+
+### 1. API 설명
+
+- **GET** `/api/blocks/{blockId}`
+- 특정 블록의 고객 근거, 시장, LG 기회도 평가를 한 번에 조회한다. 카드 펼침·접힘은 프런트가 처리한다.
+- Python이 저장한 최신 `block_detail_snapshot.version`을 조회하며 Spring은 점수를 재계산하지 않는다.
+- 기존 `block_analysis.overall_score`는 목록의 조사 우선순위 점수로 유지한다. 상세의 `overall.score`는 E5/M/O 평균이며 서로 다른 계약이다.
+- 조회에 성공하면 해당 로그인 사용자의 최근 본 시각을 서버 현재 시각으로 저장하거나 갱신한다. 이 부수 효과는 응답 본문을 바꾸지 않는다.
+
+### 2. Query Params
+
+| 필드명 | 타입 | 설명 |
+| --- | --- | --- |
+| 없음 | 없음 | 없음 |
+
+### 3. Path Params
+
+| 필드명 | 타입 | 설명 |
+| --- | --- | --- |
+| blockId | `number` | 조회할 블록 ID |
+
+### 4. Request Body
+
+| 필드명 | 타입 | 설명 |
+| --- | --- | --- |
+| 없음 | 없음 | 없음 |
+
+- mock data
+
+  ```json
+  없음
+  ```
+
+### 5. Response Body
+
+최상위 필드는 `id`, `name`, `businessType`, `keywords`, `overall`, `customerEvidence`, `market`, `lgOpportunity`다.
+
+`businessType`은 기존 Block의 `business_division`이며 `LIVING_SOLUTION`,
+`KITCHEN_SOLUTION`, `BUILTIN_COOKING`, `COMPONENT_SOLUTION` 중 하나다.
+화면 표시명이나 과거 축약 코드(`LIVING` 등)로 변환하지 않는다. 기존 리빙솔루션 Block은
+상세에서도 정확히 `businessType: "LIVING_SOLUTION"`으로 반환한다. 신규 상세 테이블에
+사업부 값을 중복 저장하거나 상세 상태에 따라 다른 코드를 만들지 않는다.
+
+### 포지셔닝 맵 좌표와의 경계
+
+상세 응답에는 포지셔닝 좌표를 추가하지 않는다. 이 API의 `overall.score`는 상세 평가 점수이며
+포지셔닝 맵의 X/Y 축이 아니다. 포지셔닝 좌표는 기존 전용 API 계약을 그대로 유지한다.
+
+- 미리보기·저장 맵 응답 필드는 계속 `relativeX`, `relativeY`다.
+- `relativeX = competitive_positioning_coordinate.market_activity_x / 100`
+- `relativeY = competitive_positioning_coordinate.lg_deficit_y / 100`
+- 선택 Block 집합으로 재정규화하지 않으며 신규 상세 Overall을 좌표 계산에 사용하지 않는다.
+- 저장 맵 상세는 `positioning_map_block.relative_x/relative_y`에 저장된 당시 값을 그대로 반환한다.
+
+정확한 좌표 상태·null 정책은 `docs/specs/positioning-maps-api.md`를 따른다.
+
+| 필드 | 타입 | 설명 |
+|---|---|---|
+| `overall` | `object` | `score`, `status`, `summary` |
+| `customerEvidence` | `object \| null` | `score`, 5개 `axes(name/score/reason/tone)`, `channels`, `evidence(title/date/summary/url)` |
+| `market` | `object \| null` | `score`, `name`, `scope`, `currentSize(year/value/unit)`, CAGR/성장률, `series`, `source(name/url)` |
+| `lgOpportunity` | `object \| null` | `score`, `judgment`, 3개 fit, 사업·고객 과업·제품 공백·경쟁 활동, 관련 제품·기술, 내부 점검 결과 |
+
+상태는 `PENDING`, `PARTIAL`, `READY`, `NOT_COMPARABLE`이다. 신규 상세가 없는 Block은 200으로 `overall.score=null`, `overall.status=PENDING`, 나머지 세 섹션은 `null`을 반환한다. 존재하지 않는 Block만 404 `BLOCK_001`이다.
+
+### 산식과 결측
+
+- `E5 = 고객 근거 5축 평균`
+- `M = 0.50 × 시장규모 상대점수 + 0.25 × 최근성장 상대점수 + 0.25 × 전망성장 상대점수`
+- `F = (technologyFit + customerChannelFit + portfolioFit) / 3`
+- `O = F × 경쟁공백 / 100`
+- `Overall = mean(E5, M, O)`
+
+Python이 이 값을 산출해 저장하고 Spring은 그대로 반환한다. 결측을 0으로 대치하지 않는다. 필수 입력이 없으면 해당 결과와 Overall은 `null`이고 `PARTIAL`이다. 과거 CAGR을 구할 수 없으면 `historicalCagr=null`과 사유가 있는 `historicalCagrNote`를 함께 반환한다. 경쟁 비교가 불완전하면 경쟁공백, O, Overall은 `null`이며 상태는 `NOT_COMPARABLE`이다. `0.00`은 실제 측정값이다.
+
+- mock data
+
+  ```json
+  {
+    "success": true,
+    "data": {
+      "id": 101,
+      "name": "로봇팔을 탑재한 로봇청소기",
+      "businessType": "LIVING_SOLUTION",
+      "keywords": ["로봇청소기", "로봇팔"],
+      "overall": {
+        "score": 70.67,
+        "status": "READY",
+        "summary": "고객 근거와 시장 성장성, LG 기회도가 모두 확인됩니다."
+      },
+      "customerEvidence": {
+        "score": 70.0,
+        "axes": [
+          {"name": "PAIN", "score": 70.0, "reason": "반복 근거 확인", "tone": "POSITIVE"},
+          {"name": "ATTENTION", "score": 72.0, "reason": "관심 증가 확인", "tone": "POSITIVE"},
+          {"name": "PRODUCT", "score": 68.0, "reason": "제품 사례 확인", "tone": "NEUTRAL"},
+          {"name": "TECHNOLOGY", "score": 71.0, "reason": "기술 적용 가능성 확인", "tone": "POSITIVE"},
+          {"name": "COMMITMENT", "score": 69.0, "reason": "구매 의향 근거 확인", "tone": "NEUTRAL"}
+        ],
+        "channels": ["naver_blog"],
+        "evidence": [
+          {
+            "title": "사용자 불편 근거",
+            "date": "2026-09-01",
+            "summary": "청소 전 물체를 치우는 불편이 반복됩니다.",
+            "url": "https://example.com/evidence"
+          }
+        ]
+      },
+      "market": {
+        "score": 77.5,
+        "name": "가정용 서비스 로봇 시장",
+        "scope": "글로벌",
+        "currentSize": {"year": 2025, "value": 123.45, "unit": "USD_MILLION"},
+        "historicalCagr": null,
+        "historicalCagrNote": "비교 가능한 과거 데이터 없음",
+        "recentGrowth": 8.4,
+        "recentGrowthPeriod": "2024-2025",
+        "forecastCagr": 10.2,
+        "series": [
+          {"year": 2025, "value": 123.45, "unit": "USD_MILLION"}
+        ],
+        "source": {"name": "시장 보고서", "url": "https://example.com/market"}
+      },
+      "lgOpportunity": {
+        "score": 64.5,
+        "judgment": "시장 진입 검토",
+        "technologyFit": 80.0,
+        "customerChannelFit": 70.0,
+        "portfolioFit": 65.0,
+        "business": "생활가전",
+        "customerTask": "청소 전 정리 자동화",
+        "productGap": "물체 조작 기능 공백",
+        "competitorActivity": "경쟁 제품 출시 증가",
+        "relatedProducts": ["코드제로 로봇청소기"],
+        "relatedTechnologies": ["장애물 인식"],
+        "internalChecks": {"competitorComparison": "COMPLETE"}
+      }
+    }
+  }
+  ```
+
+---
+
+## 목록 점수 데이터 의미
+
+아래 값은 `GET /api/blocks` 목록의 기존 조사 우선순위 점수 계약이다. 상세 응답의 `overall`과 합치지 않는다.
+
+| 필드 | 의미 |
+|---|---|
+| `overallScore = null` | 점수를 산출하지 않음. Pain 축이 미판정이거나 Technology 축이 반증만인 경우 |
+| `overallScore = 0.00` | **측정된 값이다.** 제조사 주장만 확인된 상태이며 `null`과 다르다 |
+| `scoreStatus = PENDING` | 최신 분석이 없거나 `overallScore`가 `null` |
+| `scoreStatus = PARTIAL` | 점수가 있고 `coverage < 1.00`. 일부 축만 측정한 부분 점수다 |
+| `scoreStatus = SCORED` | 점수가 있고 `coverage = 1.00`. 5축이 모두 측정됨 |
+| `coverage` | 점수 계산에 포함된 축 가중치의 합. 미측정 축은 0으로 치환하지 않고 분자·분모 양쪽에서 제외한다 |
+| `relationType = null` | 연관성 미분류. 개수 조회에서는 `UNCLASSIFIED`로 집계한다 |
+| `axes[].score = null` | 근거 부족. 그 이유는 `status`가 구분한다 |
+| `totalCount` (목록) | 전체 블록 수. 현재 페이지 건수가 아니다 |
+| `totalCount` (개수 조회) | `UNCLASSIFIED`를 포함한 전체 블록 수. `counts`의 합과 같다 |
+
+### `businessDivision` 코드
+
+파이프라인과 API는 아래 4개 코드만 사용한다.
+
+| 코드 | 의미 |
+|---|---|
+| `LIVING_SOLUTION` | 생활 솔루션 |
+| `KITCHEN_SOLUTION` | 주방 솔루션 |
+| `BUILTIN_COOKING` | 빌트인 조리 |
+| `COMPONENT_SOLUTION` | 부품 솔루션 |
+
+### 목록 안내 문구
+
+`assessmentNotice`는 아래 조건을 순서대로 검사해 **가장 먼저 걸리는 하나**를 반환한다. 해당 없으면 `null`이다.
+
+| 순서 | 조건 | 문구 |
+|---|---|---|
+| 1 | 목록의 모든 블록이 `coverage < 1.00` | 현재 점수는 일부 축만 측정한 조사 우선순위입니다. 완결된 사업성 점수가 아닙니다. |
+| 2 | 특정 축이 전 블록에서 미측정 | {축} 축은 아직 근거를 수집하지 못했습니다. |
+| 3 | `overallScore`가 `null`인 블록이 전체의 30% 이상 | 일부 블록은 Pain 근거가 없어 점수를 산출하지 않았습니다. |
+
+## 스키마 변경
+
+이 기능은 Flyway 마이그레이션 1건을 포함한다. `persistence-erd.md`를 같은 PR에서 갱신한다.
+
+| 테이블 | 컬럼 | 정의 |
+|---|---|---|
+| `block_analysis` | `coverage` | `NUMERIC(3,2)` NULL, `0.00`~`1.00` CHECK. 점수 계산에 포함된 축 가중치의 합 |
+
+`coverage` 없이는 부분 점수와 완결 점수를 구분할 수 없어 화면이 부분 점수를 완결된 사업성 점수로 표시하게 된다.
+
+## 예외 처리
+
+| 상황 | 동작 |
+|---|---|
+| 결과 0건 | 200. `items: []`, `totalCount: 0` |
+| 상세 스냅샷 없는 블록 | 200. `overall.status: "PENDING"`, 상세 섹션은 `null` |
+| 존재하지 않는 `blockId` | 404 `BLOCK_001`. 최근 본 기록을 만들지 않음 |
+| `page`·`size` 값이 유효 범위를 벗어남 | 400 `COMMON_001` |
+| 인증 토큰이 없거나 유효하지 않음 | 401 `AUTH_002` |
+
+### 오류 응답
+
+| HTTP 상태 | 코드 | 조건 |
+| --- | --- | --- |
+| 400 | `COMMON_001` | `page`·`size` 등 쿼리 파라미터 값이 유효하지 않음 |
+| 401 | `AUTH_002` | 인증이 필요하거나 토큰이 유효하지 않음 |
+| 404 | `BLOCK_001` | 요청한 블록이 존재하지 않음 |
+
+## 기존 목록 파이프라인과 합의된 사항
+
+PALGAM-AI 파이프라인과 아래를 확정했다. 변경하려면 양쪽 합의가 필요하다.
+
+- `overallScore`는 `0`~`100`이며 측정된 축만으로 계산한다. `0.00`은 측정값이고 `null`만 미산출이다.
+- `business_division`은 `LIVING_SOLUTION`/`KITCHEN_SOLUTION`/`BUILTIN_COOKING`/`COMPONENT_SOLUTION` 4종이다.
+- 현재 적재 SQL은 Block 17건을 모두 저장한다. 3C 좌표에서만 제외되는 `NOT_COMPARABLE` 시드 3건도 발굴 후보로 노출하기 위해 `LIVING_SOLUTION`으로 저장하며, 최신 분석은 `overallScore: null`, `coverage: null`, 5축 `UNASSESSED`다.
+- `relation_type`은 현재 파이프라인이 전부 `NULL`로 저장한다. 개수 조회는 당분간 전부 `UNCLASSIFIED`로 나온다.
+- 분석 `version`은 산식 버전과 1:1이며 현재 `4`다. 조회는 항상 최신 `version`을 쓴다.
+
+## 확정 필요
+
+구현 전에 결론이 필요한 항목이다. 임의로 정하지 않는다.
+
+1. **목록 필터** — 현재 계약에는 `page`·`size`만 있다. 기능명세서 [1.3.x], [1.4.1]의 사업부·연관성·검색 필터는 후속 범위로 분리한다.
+
+## Acceptance Criteria
+
+- [ ] `GET /api/blocks`가 `page`·`size` 기본값 `0`·`20`으로 동작하고 `totalCount`가 전체 블록 수를 반환한다.
+- [ ] 각 블록의 `overallScore`·`analyzedAt`은 해당 블록의 최신 `version` 분석만 사용한다.
+- [ ] 분석이 없는 블록은 `scoreStatus: "PENDING"`, `overallScore: null`로 반환된다.
+- [ ] `overallScore`가 `0.00`인 블록이 `PENDING`이 아니라 점수 있는 상태로 반환된다.
+- [ ] `coverage < 1.00`이면 `PARTIAL`, `= 1.00`이면 `SCORED`로 반환된다.
+- [ ] `GET /api/blocks/counts`가 5개 유형을 모두 반환하고, 0건 유형도 생략하지 않으며, `counts`의 합이 `totalCount`와 같다.
+- [ ] `relationType`이 `null`인 블록이 `UNCLASSIFIED`로만 집계된다.
+- [ ] `GET /api/blocks/{blockId}`가 최신 고객 근거·시장·LG 기회도를 한 번에 반환한다.
+- [ ] 존재하는 Block의 상세 조회가 사용자·Block 조합당 최근 본 행을 하나만 만들고, 재조회 시 `viewedAt`만 갱신한다.
+- [ ] 목록·개수 조회와 존재하지 않는 Block 상세 조회가 최근 본 기록을 만들거나 갱신하지 않는다.
+- [ ] 상세 스냅샷이 없어도 200 `PENDING`으로 응답하며 `null`과 실제 0점이 구분된다.
+- [ ] 존재하지 않는 `blockId`는 404 `BLOCK_001`을 반환한다.
+- [ ] 위 동작이 DB fixture 기반 테스트로 검증되며 Python 파이프라인·외부 API·AI 호출 없이 통과한다.
+
+## 관련 Decision
+
+- `docs/decisions/001-python-collection-analysis-ownership.md`
+- `docs/specs/persistence-erd.md`

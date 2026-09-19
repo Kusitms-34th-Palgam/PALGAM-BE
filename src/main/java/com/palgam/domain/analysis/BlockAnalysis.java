@@ -32,6 +32,16 @@ public class BlockAnalysis {
     @Column(name = "overall_score", precision = 5, scale = 2)
     private BigDecimal overallScore;
 
+    /**
+     * 점수 계산에 실제로 포함된 축 가중치의 합(0.00~1.00).
+     *
+     * <p>{@code overallScore}는 측정된 축만으로 계산한 부분 점수일 수 있다. 이 값이
+     * {@code 1.00} 미만이면 5축 중 일부만 반영된 점수다. {@code NULL}은 계산 근거를
+     * 알 수 없다는 뜻이며 완결된 점수로 취급하지 않는다.
+     */
+    @Column(name = "coverage", precision = 3, scale = 2)
+    private BigDecimal coverage;
+
     @JdbcTypeCode(SqlTypes.JSON)
     @Column(name = "lg_connection", columnDefinition = "jsonb")
     private JsonNode lgConnection;
@@ -51,6 +61,7 @@ public class BlockAnalysis {
             Block block,
             int version,
             BigDecimal overallScore,
+            BigDecimal coverage,
             JsonNode lgConnection,
             JsonNode whyTrending,
             JsonNode competitorStartup,
@@ -59,6 +70,7 @@ public class BlockAnalysis {
         this.block = block;
         this.version = version;
         this.overallScore = overallScore;
+        this.coverage = coverage;
         this.lgConnection = lgConnection;
         this.whyTrending = whyTrending == null ? JsonNodeFactory.instance.arrayNode() : whyTrending;
         this.competitorStartup = competitorStartup == null

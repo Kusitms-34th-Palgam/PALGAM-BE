@@ -4,16 +4,26 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import jakarta.servlet.FilterChain;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.slf4j.MDC;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.core.context.SecurityContextHolder;
 
 class MdcLoggingFilterTest {
 
     private final MdcLoggingFilter filter = new MdcLoggingFilter();
+
+    @AfterEach
+    void clearSecurityContext() {
+        SecurityContextHolder.clearContext();
+    }
 
     private Map<String, String> captureMdcDuring(MockHttpServletRequest request) throws Exception {
         Map<String, String> captured = new HashMap<>();
@@ -97,6 +107,32 @@ class MdcLoggingFilterTest {
         Map<String, String> captured = captureMdcDuring(request);
 
         assertThat(captured.get(LoggingUtil.CLIENT_IP)).isEqualTo("10.0.0.1");
+    }
+
+    @Test
+    @DisplayName("인증되지 않은 요청은 memberId가 guest로 채워진다")
+    void unauthenticatedRequestGetsGuestMemberId() throws Exception {
+        MockHttpServletRequest request = new MockHttpServletRequest("GET", "/api/test");
+        request.setRemoteAddr("127.0.0.1");
+
+        Map<String, String> captured = captureMdcDuring(request);
+
+        assertThat(captured.get(LoggingUtil.MEMBER_ID)).isEqualTo("guest");
+    }
+
+    @Test
+    @DisplayName("SecurityContext에 인증된 사용자가 있으면 memberId에 그 principal이 찍힌다")
+    void authenticatedRequestGetsMemberIdFromSecurityContext() throws Exception {
+        SecurityContextHolder.getContext().setAuthentication(
+                new UsernamePasswordAuthenticationToken(
+                        123L, null, List.of(new SimpleGrantedAuthority("ROLE_USER"))));
+
+        MockHttpServletRequest request = new MockHttpServletRequest("GET", "/api/test");
+        request.setRemoteAddr("127.0.0.1");
+
+        Map<String, String> captured = captureMdcDuring(request);
+
+        assertThat(captured.get(LoggingUtil.MEMBER_ID)).isEqualTo("123");
     }
 
     @Test
