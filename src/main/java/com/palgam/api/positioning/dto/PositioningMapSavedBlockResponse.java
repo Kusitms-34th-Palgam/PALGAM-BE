@@ -1,6 +1,7 @@
 package com.palgam.api.positioning.dto;
 
 import com.palgam.domain.collection.RelationType;
+import io.swagger.v3.oas.annotations.media.Schema;
 import java.math.BigDecimal;
 import java.util.List;
 
@@ -17,7 +18,13 @@ public record PositioningMapSavedBlockResponse(
         List<String> keywords,
         RelationType relationType,
         BigDecimal overallScore,
+        @Schema(
+                description = "맵 저장 당시의 기존 relativeX 좌표. 재계산하지 않는다.",
+                example = "0.846800")
         BigDecimal relativeX,
+        @Schema(
+                description = "맵 저장 당시의 기존 relativeY 좌표. 재계산하지 않는다.",
+                example = "0.394500")
         BigDecimal relativeY,
         int displayOrder
 ) {

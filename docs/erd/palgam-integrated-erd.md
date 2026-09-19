@@ -236,6 +236,8 @@ Spring은 Python 소유 테이블의 점수나 좌표를 다시 계산하지 않
 
 `block_detail_snapshot`에는 `business_type` 컬럼이 없다. 상세 응답의 `businessType`은 `block.business_division`을 그대로 반환하며 허용값은 `LIVING_SOLUTION`, `KITCHEN_SOLUTION`, `BUILTIN_COOKING`, `COMPONENT_SOLUTION`이다.
 
+특히 리빙솔루션 Block의 API 값은 기존과 동일한 `LIVING_SOLUTION`이다. 상세 평가 스냅샷은 포지셔닝 좌표를 소유하지 않는다. 포지셔닝맵의 X/Y는 계속 `competitive_positioning_coordinate.market_activity_x/lg_deficit_y`에서 만든 `relativeX/relativeY`이며, 저장 후에는 `positioning_map_block.relative_x/relative_y` 값을 그대로 사용한다.
+
 ### `block_detail_snapshot`
 
 | 필드 묶음 | 컬럼 | 의미 |

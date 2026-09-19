@@ -2,6 +2,7 @@ package com.palgam.api.block.dto;
 
 import com.palgam.domain.analysis.BlockDetailStatus;
 import com.palgam.domain.common.BusinessDivision;
+import io.swagger.v3.oas.annotations.media.Schema;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
@@ -10,6 +11,9 @@ import java.util.List;
 public record BlockDetailResponse(
         Long id,
         String name,
+        @Schema(
+                description = "기존 Block의 사업부 코드. 표시명이나 축약 코드로 변환하지 않는다.",
+                example = "LIVING_SOLUTION")
         BusinessDivision businessType,
         List<String> keywords,
         Overall overall,

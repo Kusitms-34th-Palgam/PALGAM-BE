@@ -110,6 +110,7 @@ class BlockDetailContractIntegrationTest {
         mockMvc.perform(get("/api/blocks/{blockId}", block.getId())
                         .header(HttpHeaders.AUTHORIZATION, bearer()))
                 .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.businessType").value("LIVING_SOLUTION"))
                 .andExpect(jsonPath("$.data.overall.score").value(70.67))
                 .andExpect(jsonPath("$.data.overall.status").value("READY"))
                 .andExpect(jsonPath("$.data.customerEvidence.score").value(70.0))
@@ -320,6 +321,7 @@ class BlockDetailContractIntegrationTest {
         assertThat(body)
                 .contains("READY 상세")
                 .contains("businessType")
+                .contains("LIVING_SOLUTION")
                 .contains("customerEvidence")
                 .contains("lgOpportunity");
     }

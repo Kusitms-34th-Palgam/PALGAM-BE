@@ -227,6 +227,22 @@
 
 `businessType`은 기존 Block의 `business_division`이며 `LIVING_SOLUTION`,
 `KITCHEN_SOLUTION`, `BUILTIN_COOKING`, `COMPONENT_SOLUTION` 중 하나다.
+화면 표시명이나 과거 축약 코드(`LIVING` 등)로 변환하지 않는다. 기존 리빙솔루션 Block은
+상세에서도 정확히 `businessType: "LIVING_SOLUTION"`으로 반환한다. 신규 상세 테이블에
+사업부 값을 중복 저장하거나 상세 상태에 따라 다른 코드를 만들지 않는다.
+
+### 포지셔닝 맵 좌표와의 경계
+
+상세 응답에는 포지셔닝 좌표를 추가하지 않는다. 이 API의 `overall.score`는 상세 평가 점수이며
+포지셔닝 맵의 X/Y 축이 아니다. 포지셔닝 좌표는 기존 전용 API 계약을 그대로 유지한다.
+
+- 미리보기·저장 맵 응답 필드는 계속 `relativeX`, `relativeY`다.
+- `relativeX = competitive_positioning_coordinate.market_activity_x / 100`
+- `relativeY = competitive_positioning_coordinate.lg_deficit_y / 100`
+- 선택 Block 집합으로 재정규화하지 않으며 신규 상세 Overall을 좌표 계산에 사용하지 않는다.
+- 저장 맵 상세는 `positioning_map_block.relative_x/relative_y`에 저장된 당시 값을 그대로 반환한다.
+
+정확한 좌표 상태·null 정책은 `docs/specs/positioning-maps-api.md`를 따른다.
 
 | 필드 | 타입 | 설명 |
 |---|---|---|
