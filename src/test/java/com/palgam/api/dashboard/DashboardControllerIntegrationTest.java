@@ -89,13 +89,13 @@ class DashboardControllerIntegrationTest {
         return day.getMonthValue() + "월 " + day.getDayOfMonth() + "일";
     }
 
-    private void insertBlock(String title, String relationType, Instant createdAt) {
+    private void insertBlock(String title, String businessDivision, Instant createdAt) {
         jdbcTemplate.update(
                 """
-                insert into block (title, business_division, relation_type, keywords, created_at, updated_at)
-                values (?, 'LIVING_SOLUTION', ?, '[]'::jsonb, ?, ?)
+                insert into block (title, business_division, keywords, created_at, updated_at)
+                values (?, ?, '[]'::jsonb, ?, ?)
                 """,
-                title, relationType, Timestamp.from(createdAt), Timestamp.from(createdAt));
+                title, businessDivision, Timestamp.from(createdAt), Timestamp.from(createdAt));
     }
 
     private Block createBlockWithScore(String title, BusinessDivision businessDivision, BigDecimal score, Instant analyzedAt) {
@@ -113,6 +113,14 @@ class DashboardControllerIntegrationTest {
                 block, version, score, new BigDecimal("1.00"), null, null, null, analyzedAt));
     }
 
+    private void createBlockWithKeywords(String title, String... keywords) {
+        var keywordsNode = JsonNodeFactory.instance.arrayNode();
+        for (String keyword : keywords) {
+            keywordsNode.add(keyword);
+        }
+        blockRepository.save(new Block(title, null, BusinessDivision.LIVING_SOLUTION, null, keywordsNode));
+    }
+
     @Test
     @Transactional
     @DisplayName("period=WEEKLY면 이번 주를 포함한 최근 4주를 오래된 것부터 반환하고, 창 밖의 Block은 집계 안 한다")
@@ -122,11 +130,11 @@ class DashboardControllerIntegrationTest {
         Instant threeWeeksAgoInstant = thisMonday.minusWeeks(3).atStartOfDay(KST).plusHours(1).toInstant();
         Instant outsideWindowInstant = thisMonday.minusWeeks(5).atStartOfDay(KST).plusHours(1).toInstant();
 
-        insertBlock("이번 주 블록", "FUTURE", thisWeekInstant);
-        insertBlock("3주 전 블록", "INNOVATION", threeWeeksAgoInstant);
-        insertBlock("창 밖 블록(5주 전)", "STABLE", outsideWindowInstant);
+        insertBlock("이번 주 블록", "LIVING_SOLUTION", thisWeekInstant);
+        insertBlock("3주 전 블록", "KITCHEN_SOLUTION", threeWeeksAgoInstant);
+        insertBlock("창 밖 블록(5주 전)", "BUILTIN_COOKING", outsideWindowInstant);
 
-        // RelationType.values() 순서: FUTURE(0), INNOVATION(1), STABLE(2), EXPANSION(3)
+        // BusinessDivision.values() 순서: LIVING_SOLUTION(0), KITCHEN_SOLUTION(1), BUILTIN_COOKING(2), COMPONENT_SOLUTION(3)
         mockMvc.perform(get("/api/dashboard/trends").param("period", "WEEKLY")
                         .header("Authorization", "Bearer " + accessToken))
                 .andExpect(status().isOk())
@@ -134,12 +142,13 @@ class DashboardControllerIntegrationTest {
                 .andExpect(jsonPath("$.data.items[0].period").value(weekLabel(thisMonday.minusWeeks(3))))
                 .andExpect(jsonPath("$.data.items[3].period").value(weekLabel(thisMonday)))
                 .andExpect(jsonPath("$.data.items[0].categories.length()").value(4))
-                .andExpect(jsonPath("$.data.items[0].categories[1].relationType").value("INNOVATION"))
+                .andExpect(jsonPath("$.data.items[0].categories[1].businessDivision").value("KITCHEN_SOLUTION"))
                 .andExpect(jsonPath("$.data.items[0].categories[1].count").value(1))
-                .andExpect(jsonPath("$.data.items[3].categories[0].relationType").value("FUTURE"))
+                .andExpect(jsonPath("$.data.items[3].categories[0].businessDivision").value("LIVING_SOLUTION"))
                 .andExpect(jsonPath("$.data.items[3].categories[0].count").value(1))
+                .andExpect(jsonPath("$.data.items[0].categories[2].businessDivision").value("BUILTIN_COOKING"))
                 .andExpect(jsonPath("$.data.items[0].categories[2].count").value(0))
-                .andExpect(jsonPath("$.data.items[3].categories[2].count").value(0));
+                .andExpect(jsonPath("$.data.items[3].categories[3].count").value(0));
     }
 
     @Test
@@ -151,21 +160,22 @@ class DashboardControllerIntegrationTest {
         Instant sixDaysAgoInstant = today.minusDays(6).atStartOfDay(KST).plusHours(1).toInstant();
         Instant outsideWindowInstant = today.minusDays(8).atStartOfDay(KST).plusHours(1).toInstant();
 
-        insertBlock("오늘 블록", "EXPANSION", todayInstant);
-        insertBlock("6일 전 블록", "FUTURE", sixDaysAgoInstant);
-        insertBlock("창 밖 블록(8일 전)", "STABLE", outsideWindowInstant);
+        insertBlock("오늘 블록", "COMPONENT_SOLUTION", todayInstant);
+        insertBlock("6일 전 블록", "LIVING_SOLUTION", sixDaysAgoInstant);
+        insertBlock("창 밖 블록(8일 전)", "BUILTIN_COOKING", outsideWindowInstant);
 
-        // RelationType.values() 순서: FUTURE(0), INNOVATION(1), STABLE(2), EXPANSION(3)
+        // BusinessDivision.values() 순서: LIVING_SOLUTION(0), KITCHEN_SOLUTION(1), BUILTIN_COOKING(2), COMPONENT_SOLUTION(3)
         mockMvc.perform(get("/api/dashboard/trends").param("period", "DAILY")
                         .header("Authorization", "Bearer " + accessToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.items.length()").value(7))
                 .andExpect(jsonPath("$.data.items[0].period").value(dayLabel(today.minusDays(6))))
                 .andExpect(jsonPath("$.data.items[6].period").value(dayLabel(today)))
-                .andExpect(jsonPath("$.data.items[0].categories[0].relationType").value("FUTURE"))
+                .andExpect(jsonPath("$.data.items[0].categories[0].businessDivision").value("LIVING_SOLUTION"))
                 .andExpect(jsonPath("$.data.items[0].categories[0].count").value(1))
-                .andExpect(jsonPath("$.data.items[6].categories[3].relationType").value("EXPANSION"))
+                .andExpect(jsonPath("$.data.items[6].categories[3].businessDivision").value("COMPONENT_SOLUTION"))
                 .andExpect(jsonPath("$.data.items[6].categories[3].count").value(1))
+                .andExpect(jsonPath("$.data.items[0].categories[2].businessDivision").value("BUILTIN_COOKING"))
                 .andExpect(jsonPath("$.data.items[0].categories[2].count").value(0));
     }
 
@@ -176,21 +186,6 @@ class DashboardControllerIntegrationTest {
         mockMvc.perform(get("/api/dashboard/trends").header("Authorization", "Bearer " + accessToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.items.length()").value(4));
-    }
-
-    @Test
-    @Transactional
-    @DisplayName("relationType이 없는 Block은 어느 카테고리에도 집계되지 않는다")
-    void unclassifiedBlockIsNotCounted() throws Exception {
-        insertBlock("미분류 블록", null, thisWeekMonday().atStartOfDay(KST).plusHours(1).toInstant());
-
-        mockMvc.perform(get("/api/dashboard/trends").param("period", "WEEKLY")
-                        .header("Authorization", "Bearer " + accessToken))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.items[3].categories[0].count").value(0))
-                .andExpect(jsonPath("$.data.items[3].categories[1].count").value(0))
-                .andExpect(jsonPath("$.data.items[3].categories[2].count").value(0))
-                .andExpect(jsonPath("$.data.items[3].categories[3].count").value(0));
     }
 
     @Test
@@ -319,6 +314,59 @@ class DashboardControllerIntegrationTest {
     @DisplayName("토큰 없이 주목할 시드 순위를 요청하면 401을 반환한다")
     void rejectsTopSignalsWithoutToken() throws Exception {
         mockMvc.perform(get("/api/dashboard/top-signals"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.error.code").value("AUTH_002"));
+    }
+
+    @Test
+    @Transactional
+    @DisplayName("전체 Block의 keywords 등장 횟수를 내림차순으로 집계해 순위를 매긴다")
+    void ranksKeywordsByOccurrenceCountDescending() throws Exception {
+        createBlockWithKeywords("블록1", "로봇청소기", "가전");
+        createBlockWithKeywords("블록2", "로봇청소기", "가전");
+        createBlockWithKeywords("블록3", "로봇청소기");
+
+        mockMvc.perform(get("/api/dashboard/rankings").header("Authorization", "Bearer " + accessToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items[0].rank").value(1))
+                .andExpect(jsonPath("$.data.items[0].name").value("로봇청소기"))
+                .andExpect(jsonPath("$.data.items[0].count").value(3))
+                .andExpect(jsonPath("$.data.items[1].rank").value(2))
+                .andExpect(jsonPath("$.data.items[1].name").value("가전"))
+                .andExpect(jsonPath("$.data.items[1].count").value(2));
+    }
+
+    @Test
+    @Transactional
+    @DisplayName("등장 횟수가 같으면 가나다순으로 순위를 고정한다")
+    void breaksTiesAlphabeticallyWhenCountsAreEqual() throws Exception {
+        createBlockWithKeywords("블록1", "다라키워드");
+        createBlockWithKeywords("블록2", "가나키워드");
+        createBlockWithKeywords("블록3", "나다키워드");
+
+        mockMvc.perform(get("/api/dashboard/rankings").header("Authorization", "Bearer " + accessToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items[0].name").value("가나키워드"))
+                .andExpect(jsonPath("$.data.items[1].name").value("나다키워드"))
+                .andExpect(jsonPath("$.data.items[2].name").value("다라키워드"));
+    }
+
+    @Test
+    @Transactional
+    @DisplayName("서로 다른 키워드가 8개 미만이면 있는 만큼만 반환한다")
+    void returnsFewerThanEightWhenNotEnoughDistinctKeywords() throws Exception {
+        createBlockWithKeywords("블록1", "유일키워드A");
+        createBlockWithKeywords("블록2", "유일키워드B");
+
+        mockMvc.perform(get("/api/dashboard/rankings").header("Authorization", "Bearer " + accessToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items.length()").value(2));
+    }
+
+    @Test
+    @DisplayName("토큰 없이 주요 키워드 순위를 요청하면 401을 반환한다")
+    void rejectsRankingsWithoutToken() throws Exception {
+        mockMvc.perform(get("/api/dashboard/rankings"))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.error.code").value("AUTH_002"));
     }

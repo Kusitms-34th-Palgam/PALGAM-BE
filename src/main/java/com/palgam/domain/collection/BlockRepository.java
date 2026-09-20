@@ -7,6 +7,7 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
 
@@ -44,16 +45,16 @@ public interface BlockRepository extends JpaRepository<Block, Long> {
     List<BlockRelationTypeCount> countGroupByRelationType();
 
     /**
-     * 대시보드 급상승 추이 집계용. {@code [start, end)} 구간에 생성된 Block 중 연관성
-     * 유형이 있는 것만 대상이다. 기간(주/일) 버킷 나누기와 라벨 계산은 호출 측에서 한다.
+     * 대시보드 급상승 추이 집계용. {@code [start, end)} 구간에 생성된 Block 전부가 대상이다
+     * — {@code businessDivision}은 NOT NULL이라 relationType과 달리 미분류가 없다.
+     * 기간(주/일) 버킷 나누기와 라벨 계산은 호출 측에서 한다.
      */
     @Query("""
-            select new com.palgam.domain.collection.BlockRelationTypeCreatedAt(b.relationType, b.createdAt)
+            select new com.palgam.domain.collection.BlockBusinessDivisionCreatedAt(b.businessDivision, b.createdAt)
             from Block b
-            where b.relationType is not null
-              and b.createdAt >= :start and b.createdAt < :end
+            where b.createdAt >= :start and b.createdAt < :end
             """)
-    List<BlockRelationTypeCreatedAt> findRelationTypeAndCreatedAtBetween(
+    List<BlockBusinessDivisionCreatedAt> findBusinessDivisionAndCreatedAtBetween(
             @Param("start") Instant start, @Param("end") Instant end);
 
     /**
@@ -92,4 +93,102 @@ public interface BlockRepository extends JpaRepository<Block, Long> {
               )
             """)
     List<BlockScoreAsOf> findLatestScoreAsOf(@Param("blockIds") List<Long> blockIds, @Param("asOf") Instant asOf);
+
+    /**
+     * 대시보드 주요 키워드 순위용. 전체 Block.keywords(JSONB 문자열 배열)를 펼쳐서
+     * 키워드별 등장 횟수를 센다. 동률이면 가나다(코드포인트) 오름차순으로 고정해
+     * 순위가 흔들리지 않게 한다.
+     *
+     * <p>{@code COLLATE "C"}를 명시한다 — DB 기본 collation(예: {@code en_US.utf8})에
+     * 맡기면 코드포인트 순서를 보장 못 한다. UTF-8 DB에서 {@code C} collation은
+     * 바이트 순서로 비교하며, 이는 코드포인트 순서와 같다.
+     */
+    @Query(value = """
+            select kw as name, count(*) as count
+            from block b, jsonb_array_elements_text(b.keywords) as kw
+            group by kw
+            order by count(*) desc, kw COLLATE "C" asc
+            limit :limit
+            """, nativeQuery = true)
+    List<KeywordCount> findTopKeywords(@Param("limit") int limit);
+
+    /** 대시보드 요약용. {@code since} 이후(포함) 생성된 Block 수. */
+    long countByCreatedAtGreaterThanEqual(Instant since);
+
+    /**
+     * 대시보드 요약용. {@code [start, end)} 구간에 생성된 Block 수 — 지난주 신규 시드 수
+     * 계산에 쓴다. {@code findBusinessDivisionAndCreatedAtBetween}과 같은 경계 규칙이다.
+     */
+    @Query("select count(b) from Block b where b.createdAt >= :start and b.createdAt < :end")
+    long countCreatedBetween(@Param("start") Instant start, @Param("end") Instant end);
+
+    /** 대시보드 요약용. 최신 분석의 {@code overallScore}가 {@code threshold} 이상인 Block 수(지금 시점). */
+    @Query("""
+            select count(b) from Block b
+            join BlockAnalysis ba on ba.block = b
+              and ba.version = (select max(latest.version) from BlockAnalysis latest where latest.block = b)
+            where ba.overallScore >= :threshold
+            """)
+    long countByLatestOverallScoreGreaterThanEqual(@Param("threshold") BigDecimal threshold);
+
+    /**
+     * 대시보드 요약용. {@code asOf} 시점까지의 최신 분석의 {@code overallScore}가
+     * {@code threshold} 이상인 Block 수 — 전주 대비 증감 계산의 기준값(지난주 스냅샷)이다.
+     */
+    @Query("""
+            select count(b) from Block b
+            join BlockAnalysis ba on ba.block = b
+              and ba.analyzedAt <= :asOf
+              and ba.version = (
+                  select max(latest.version) from BlockAnalysis latest
+                  where latest.block = b and latest.analyzedAt <= :asOf
+              )
+            where ba.overallScore >= :threshold
+            """)
+    long countByScoreAsOfGreaterThanEqual(@Param("threshold") BigDecimal threshold, @Param("asOf") Instant asOf);
+
+    /**
+     * 대시보드 요약용. {@code laterAsOf} 시점 기준 최신 {@code overallScore}가
+     * {@code earlierAsOf} 시점 기준 최신 {@code overallScore}보다 큰 Block 수(급상승).
+     * {@code laterAsOf}에 지금 시각을 넘기면 "지금 기준"이 된다. 두 시점 중 하나라도
+     * 그 이전 분석 이력이 없는 Block(신규 Block)은 비교 대상이 없어 자동으로 빠진다.
+     */
+    @Query("""
+            select count(b) from Block b
+            join BlockAnalysis laterAnalysis on laterAnalysis.block = b
+              and laterAnalysis.analyzedAt <= :laterAsOf
+              and laterAnalysis.version = (
+                  select max(l.version) from BlockAnalysis l where l.block = b and l.analyzedAt <= :laterAsOf
+              )
+            join BlockAnalysis earlierAnalysis on earlierAnalysis.block = b
+              and earlierAnalysis.analyzedAt <= :earlierAsOf
+              and earlierAnalysis.version = (
+                  select max(l.version) from BlockAnalysis l where l.block = b and l.analyzedAt <= :earlierAsOf
+              )
+            where laterAnalysis.overallScore > earlierAnalysis.overallScore
+            """)
+    long countRisingBetween(@Param("earlierAsOf") Instant earlierAsOf, @Param("laterAsOf") Instant laterAsOf);
+
+    /** 대시보드 요약 점수 분포용. 최신 분석에 {@code overallScore}가 있는 Block 전부의 점수. */
+    @Query("""
+            select ba.overallScore from Block b
+            join BlockAnalysis ba on ba.block = b
+              and ba.version = (select max(latest.version) from BlockAnalysis latest where latest.block = b)
+            where ba.overallScore is not null
+            """)
+    List<BigDecimal> findAllLatestOverallScores();
+
+    /**
+     * 대시보드 요약 주간 동향 요약(AI)의 입력용. 최신 {@code overallScore}가
+     * {@code threshold} 이상인 고득점 Block을 점수 내림차순으로 상위 N개 가져온다.
+     */
+    @Query("""
+            select b from Block b
+            join BlockAnalysis ba on ba.block = b
+              and ba.version = (select max(latest.version) from BlockAnalysis latest where latest.block = b)
+            where ba.overallScore >= :threshold
+            order by ba.overallScore desc, b.id desc
+            """)
+    List<Block> findTopByLatestOverallScoreGreaterThanEqual(
+            @Param("threshold") BigDecimal threshold, Pageable pageable);
 }

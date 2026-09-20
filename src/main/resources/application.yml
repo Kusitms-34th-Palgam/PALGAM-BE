@@ -32,6 +32,15 @@ jwt:
   refresh-token-expiry-default: 1d
   refresh-token-expiry-auto-login: 14d
 
+dashboard:
+  # 홈 대시보드 요약의 "고득점" 기준. overallScore(0~100) 이 값 이상이면 고득점으로 센다.
+  high-score-threshold: 46
+
+claude:
+  # 운영은 CLAUDE_API_KEY 환경변수로 채운다. 비어 있으면 주간 동향 요약 생성을 건너뛴다.
+  api-key: ${CLAUDE_API_KEY:}
+  model: claude-haiku-4-5-20251001
+
 management:
   endpoints:
     web:
