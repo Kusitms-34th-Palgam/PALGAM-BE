@@ -15,7 +15,11 @@ public interface BlockRepository extends JpaRepository<Block, Long> {
 
     /**
      * 최신 분석의 종합 점수 내림차순. 점수가 아직 없는 Block은 마지막에 두고, 같은 점수는
-     * {@code id} 내림차순으로 고정해 페이지 경계가 흔들리지 않게 한다.
+     * {@code id} 내림차순으로 고정해 페이지 경계가 흔들리지 않게 한다. {@code keyword}로
+     * title 부분 일치(대소문자 무시) 필터링도 겸한다 — 빈 문자열이면 모든 title이
+     * {@code %%}에 걸려 사실상 필터가 없는 것과 같다(호출 측에서 null을 빈 문자열로
+     * 정규화해서 넘긴다). null을 그대로 바인딩하면 PostgreSQL이 {@code concat()} 안에서
+     * 파라미터 타입을 추론하지 못해 에러가 나서 이 방식을 쓴다.
      */
     @Query(
             value = """
@@ -25,13 +29,17 @@ public interface BlockRepository extends JpaRepository<Block, Long> {
                           select max(latest.version) from BlockAnalysis latest
                           where latest.block = b
                       )
+                    where lower(b.title) like lower(concat('%', :keyword, '%'))
                     order by
                       case when ba.overallScore is null then 1 else 0 end asc,
                       ba.overallScore desc,
                       b.id desc
                     """,
-            countQuery = "select count(b) from Block b")
-    Page<Block> findAllOrderByLatestOverallScoreDesc(Pageable pageable);
+            countQuery = """
+                    select count(b) from Block b
+                    where lower(b.title) like lower(concat('%', :keyword, '%'))
+                    """)
+    Page<Block> findAllOrderByLatestOverallScoreDesc(@Param("keyword") String keyword, Pageable pageable);
 
     /**
      * 연관성 유형별 Block 수. 해당 Block이 하나도 없는 유형은 행 자체가 나오지 않으므로
