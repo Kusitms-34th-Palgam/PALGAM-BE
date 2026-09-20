@@ -1,10 +1,12 @@
 package com.palgam.api.dashboard;
 
 import com.palgam.api.dashboard.dto.BusinessScope;
+import com.palgam.api.dashboard.dto.DashboardHeatmapResponse;
 import com.palgam.api.dashboard.dto.DashboardRankingsResponse;
 import com.palgam.api.dashboard.dto.DashboardTrendsResponse;
 import com.palgam.api.dashboard.dto.TopSignalsResponse;
 import com.palgam.api.dashboard.dto.TrendPeriod;
+import com.palgam.application.dashboard.DashboardHeatmapService;
 import com.palgam.application.dashboard.DashboardRankingsService;
 import com.palgam.application.dashboard.DashboardTopSignalsService;
 import com.palgam.application.dashboard.DashboardTrendsService;
@@ -26,13 +28,16 @@ public class DashboardController {
     private final DashboardTrendsService dashboardTrendsService;
     private final DashboardTopSignalsService dashboardTopSignalsService;
     private final DashboardRankingsService dashboardRankingsService;
+    private final DashboardHeatmapService dashboardHeatmapService;
 
     public DashboardController(DashboardTrendsService dashboardTrendsService,
                                DashboardTopSignalsService dashboardTopSignalsService,
-                               DashboardRankingsService dashboardRankingsService) {
+                               DashboardRankingsService dashboardRankingsService,
+                               DashboardHeatmapService dashboardHeatmapService) {
         this.dashboardTrendsService = dashboardTrendsService;
         this.dashboardTopSignalsService = dashboardTopSignalsService;
         this.dashboardRankingsService = dashboardRankingsService;
+        this.dashboardHeatmapService = dashboardHeatmapService;
     }
 
     @GetMapping("/trends")
@@ -63,5 +68,14 @@ public class DashboardController {
     @SecurityRequirement(name = "bearerAuth")
     public ApiResponse<DashboardRankingsResponse> rankings() {
         return ApiResponse.ok(dashboardRankingsService.getKeywordRankings());
+    }
+
+    @GetMapping("/channel-category-heatmap")
+    @Operation(summary = "메가트렌드×채널 히트맵 조회",
+            description = "행은 연결된 Block이 가장 많은 MegaTrend 상위 5개, 열은 근거가 가장 많은 "
+                    + "Channel 상위 6개다. 전체 기간 누적이며 기간 필터는 없다.")
+    @SecurityRequirement(name = "bearerAuth")
+    public ApiResponse<DashboardHeatmapResponse> channelCategoryHeatmap() {
+        return ApiResponse.ok(dashboardHeatmapService.getHeatmap());
     }
 }
