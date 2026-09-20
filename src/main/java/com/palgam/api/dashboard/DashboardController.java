@@ -1,9 +1,11 @@
 package com.palgam.api.dashboard;
 
 import com.palgam.api.dashboard.dto.BusinessScope;
+import com.palgam.api.dashboard.dto.DashboardRankingsResponse;
 import com.palgam.api.dashboard.dto.DashboardTrendsResponse;
 import com.palgam.api.dashboard.dto.TopSignalsResponse;
 import com.palgam.api.dashboard.dto.TrendPeriod;
+import com.palgam.application.dashboard.DashboardRankingsService;
 import com.palgam.application.dashboard.DashboardTopSignalsService;
 import com.palgam.application.dashboard.DashboardTrendsService;
 import com.palgam.global.common.ApiResponse;
@@ -23,11 +25,14 @@ public class DashboardController {
 
     private final DashboardTrendsService dashboardTrendsService;
     private final DashboardTopSignalsService dashboardTopSignalsService;
+    private final DashboardRankingsService dashboardRankingsService;
 
     public DashboardController(DashboardTrendsService dashboardTrendsService,
-                               DashboardTopSignalsService dashboardTopSignalsService) {
+                               DashboardTopSignalsService dashboardTopSignalsService,
+                               DashboardRankingsService dashboardRankingsService) {
         this.dashboardTrendsService = dashboardTrendsService;
         this.dashboardTopSignalsService = dashboardTopSignalsService;
+        this.dashboardRankingsService = dashboardRankingsService;
     }
 
     @GetMapping("/trends")
@@ -49,5 +54,14 @@ public class DashboardController {
             @AuthenticationPrincipal Long memberId,
             @RequestParam(defaultValue = "MY_DIVISION") BusinessScope businessScope) {
         return ApiResponse.ok(dashboardTopSignalsService.getTopSignals(memberId, businessScope));
+    }
+
+    @GetMapping("/rankings")
+    @Operation(summary = "주요 키워드 순위 조회",
+            description = "전체 Block의 keywords 중 가장 많이 등장한 키워드를 개수 내림차순 상위 8개 반환한다. "
+                    + "동률이면 가나다순으로 고정한다.")
+    @SecurityRequirement(name = "bearerAuth")
+    public ApiResponse<DashboardRankingsResponse> rankings() {
+        return ApiResponse.ok(dashboardRankingsService.getKeywordRankings());
     }
 }
