@@ -44,16 +44,16 @@ public interface BlockRepository extends JpaRepository<Block, Long> {
     List<BlockRelationTypeCount> countGroupByRelationType();
 
     /**
-     * 대시보드 급상승 추이 집계용. {@code [start, end)} 구간에 생성된 Block 중 연관성
-     * 유형이 있는 것만 대상이다. 기간(주/일) 버킷 나누기와 라벨 계산은 호출 측에서 한다.
+     * 대시보드 급상승 추이 집계용. {@code [start, end)} 구간에 생성된 Block 전부가 대상이다
+     * — {@code businessDivision}은 NOT NULL이라 relationType과 달리 미분류가 없다.
+     * 기간(주/일) 버킷 나누기와 라벨 계산은 호출 측에서 한다.
      */
     @Query("""
-            select new com.palgam.domain.collection.BlockRelationTypeCreatedAt(b.relationType, b.createdAt)
+            select new com.palgam.domain.collection.BlockBusinessDivisionCreatedAt(b.businessDivision, b.createdAt)
             from Block b
-            where b.relationType is not null
-              and b.createdAt >= :start and b.createdAt < :end
+            where b.createdAt >= :start and b.createdAt < :end
             """)
-    List<BlockRelationTypeCreatedAt> findRelationTypeAndCreatedAtBetween(
+    List<BlockBusinessDivisionCreatedAt> findBusinessDivisionAndCreatedAtBetween(
             @Param("start") Instant start, @Param("end") Instant end);
 
     /**

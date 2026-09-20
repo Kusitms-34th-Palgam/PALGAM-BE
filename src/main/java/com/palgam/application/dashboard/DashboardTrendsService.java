@@ -4,9 +4,9 @@ import com.palgam.api.dashboard.dto.CategoryCountResponse;
 import com.palgam.api.dashboard.dto.DashboardTrendsResponse;
 import com.palgam.api.dashboard.dto.TrendBucketResponse;
 import com.palgam.api.dashboard.dto.TrendPeriod;
-import com.palgam.domain.collection.BlockRelationTypeCreatedAt;
+import com.palgam.domain.collection.BlockBusinessDivisionCreatedAt;
 import com.palgam.domain.collection.BlockRepository;
-import com.palgam.domain.collection.RelationType;
+import com.palgam.domain.common.BusinessDivision;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
@@ -19,7 +19,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * 카테고리(RelationType)별 신규 급상승 시드(Block) 개수의 기간별 누적 추이.
+ * 카테고리(BusinessDivision)별 신규 급상승 시드(Block) 개수의 기간별 누적 추이.
  * {@code docs/specs/dashboard-trends.md} 참고.
  *
  * <p>기간 경계는 KST(Asia/Seoul) 기준이다 — 대시보드 라벨("8월 1일", "8월 1째주")이
@@ -42,7 +42,7 @@ public class DashboardTrendsService {
     public DashboardTrendsResponse getTrends(TrendPeriod period) {
         List<Bucket> buckets = period == TrendPeriod.DAILY ? dailyBuckets() : weeklyBuckets();
 
-        List<BlockRelationTypeCreatedAt> rows = blockRepository.findRelationTypeAndCreatedAtBetween(
+        List<BlockBusinessDivisionCreatedAt> rows = blockRepository.findBusinessDivisionAndCreatedAtBetween(
                 buckets.get(0).start(), buckets.get(buckets.size() - 1).end());
 
         List<TrendBucketResponse> items = buckets.stream()
@@ -52,13 +52,13 @@ public class DashboardTrendsService {
         return new DashboardTrendsResponse(items);
     }
 
-    private TrendBucketResponse toBucketResponse(Bucket bucket, List<BlockRelationTypeCreatedAt> rows) {
-        Map<RelationType, Long> counts = rows.stream()
+    private TrendBucketResponse toBucketResponse(Bucket bucket, List<BlockBusinessDivisionCreatedAt> rows) {
+        Map<BusinessDivision, Long> counts = rows.stream()
                 .filter(row -> !row.createdAt().isBefore(bucket.start()) && row.createdAt().isBefore(bucket.end()))
-                .collect(Collectors.groupingBy(BlockRelationTypeCreatedAt::relationType, Collectors.counting()));
+                .collect(Collectors.groupingBy(BlockBusinessDivisionCreatedAt::businessDivision, Collectors.counting()));
 
-        List<CategoryCountResponse> categories = Arrays.stream(RelationType.values())
-                .map(type -> new CategoryCountResponse(type, counts.getOrDefault(type, 0L)))
+        List<CategoryCountResponse> categories = Arrays.stream(BusinessDivision.values())
+                .map(division -> new CategoryCountResponse(division, counts.getOrDefault(division, 0L)))
                 .toList();
 
         return new TrendBucketResponse(bucket.label(), categories);
