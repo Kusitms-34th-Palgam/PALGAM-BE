@@ -7,6 +7,7 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
 
@@ -110,4 +111,84 @@ public interface BlockRepository extends JpaRepository<Block, Long> {
             limit :limit
             """, nativeQuery = true)
     List<KeywordCount> findTopKeywords(@Param("limit") int limit);
+
+    /** 대시보드 요약용. {@code since} 이후(포함) 생성된 Block 수. */
+    long countByCreatedAtGreaterThanEqual(Instant since);
+
+    /**
+     * 대시보드 요약용. {@code [start, end)} 구간에 생성된 Block 수 — 지난주 신규 시드 수
+     * 계산에 쓴다. {@code findBusinessDivisionAndCreatedAtBetween}과 같은 경계 규칙이다.
+     */
+    @Query("select count(b) from Block b where b.createdAt >= :start and b.createdAt < :end")
+    long countCreatedBetween(@Param("start") Instant start, @Param("end") Instant end);
+
+    /** 대시보드 요약용. 최신 분석의 {@code overallScore}가 {@code threshold} 이상인 Block 수(지금 시점). */
+    @Query("""
+            select count(b) from Block b
+            join BlockAnalysis ba on ba.block = b
+              and ba.version = (select max(latest.version) from BlockAnalysis latest where latest.block = b)
+            where ba.overallScore >= :threshold
+            """)
+    long countByLatestOverallScoreGreaterThanEqual(@Param("threshold") BigDecimal threshold);
+
+    /**
+     * 대시보드 요약용. {@code asOf} 시점까지의 최신 분석의 {@code overallScore}가
+     * {@code threshold} 이상인 Block 수 — 전주 대비 증감 계산의 기준값(지난주 스냅샷)이다.
+     */
+    @Query("""
+            select count(b) from Block b
+            join BlockAnalysis ba on ba.block = b
+              and ba.analyzedAt <= :asOf
+              and ba.version = (
+                  select max(latest.version) from BlockAnalysis latest
+                  where latest.block = b and latest.analyzedAt <= :asOf
+              )
+            where ba.overallScore >= :threshold
+            """)
+    long countByScoreAsOfGreaterThanEqual(@Param("threshold") BigDecimal threshold, @Param("asOf") Instant asOf);
+
+    /**
+     * 대시보드 요약용. {@code laterAsOf} 시점 기준 최신 {@code overallScore}가
+     * {@code earlierAsOf} 시점 기준 최신 {@code overallScore}보다 큰 Block 수(급상승).
+     * {@code laterAsOf}에 지금 시각을 넘기면 "지금 기준"이 된다. 두 시점 중 하나라도
+     * 그 이전 분석 이력이 없는 Block(신규 Block)은 비교 대상이 없어 자동으로 빠진다.
+     */
+    @Query("""
+            select count(b) from Block b
+            join BlockAnalysis laterAnalysis on laterAnalysis.block = b
+              and laterAnalysis.analyzedAt <= :laterAsOf
+              and laterAnalysis.version = (
+                  select max(l.version) from BlockAnalysis l where l.block = b and l.analyzedAt <= :laterAsOf
+              )
+            join BlockAnalysis earlierAnalysis on earlierAnalysis.block = b
+              and earlierAnalysis.analyzedAt <= :earlierAsOf
+              and earlierAnalysis.version = (
+                  select max(l.version) from BlockAnalysis l where l.block = b and l.analyzedAt <= :earlierAsOf
+              )
+            where laterAnalysis.overallScore > earlierAnalysis.overallScore
+            """)
+    long countRisingBetween(@Param("earlierAsOf") Instant earlierAsOf, @Param("laterAsOf") Instant laterAsOf);
+
+    /** 대시보드 요약 점수 분포용. 최신 분석에 {@code overallScore}가 있는 Block 전부의 점수. */
+    @Query("""
+            select ba.overallScore from Block b
+            join BlockAnalysis ba on ba.block = b
+              and ba.version = (select max(latest.version) from BlockAnalysis latest where latest.block = b)
+            where ba.overallScore is not null
+            """)
+    List<BigDecimal> findAllLatestOverallScores();
+
+    /**
+     * 대시보드 요약 주간 동향 요약(AI)의 입력용. 최신 {@code overallScore}가
+     * {@code threshold} 이상인 고득점 Block을 점수 내림차순으로 상위 N개 가져온다.
+     */
+    @Query("""
+            select b from Block b
+            join BlockAnalysis ba on ba.block = b
+              and ba.version = (select max(latest.version) from BlockAnalysis latest where latest.block = b)
+            where ba.overallScore >= :threshold
+            order by ba.overallScore desc, b.id desc
+            """)
+    List<Block> findTopByLatestOverallScoreGreaterThanEqual(
+            @Param("threshold") BigDecimal threshold, Pageable pageable);
 }
