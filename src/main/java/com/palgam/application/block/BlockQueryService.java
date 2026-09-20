@@ -66,8 +66,9 @@ public class BlockQueryService {
         this.assessmentNoticeFactory = assessmentNoticeFactory;
     }
 
-    public BlockListResponse findBlocks(Long userId, int page, int size) {
-        Page<Block> blocks = blockRepository.findAllOrderByLatestOverallScoreDesc(PageRequest.of(page, size));
+    public BlockListResponse findBlocks(Long userId, int page, int size, String keyword) {
+        Page<Block> blocks = blockRepository.findAllOrderByLatestOverallScoreDesc(
+                normalizeKeyword(keyword), PageRequest.of(page, size));
         List<Long> blockIds = blocks.getContent().stream().map(Block::getId).toList();
 
         Map<Long, BlockAnalysis> latestAnalyses = latestAnalysesByBlockId(blockIds);
@@ -186,5 +187,13 @@ public class BlockQueryService {
     /** {@code keywords}는 JSONB 문자열 배열이다. 배열이 아니면 빈 목록으로 본다. */
     private List<String> toKeywords(JsonNode keywords) {
         return JsonNodes.toStringList(keywords);
+    }
+
+    /**
+     * null/공백은 빈 문자열로 통일한다 — 리포지토리 쿼리가 빈 문자열이면 필터 없이
+     * 전체를 반환하도록 되어 있다(null을 그대로 넘기면 PostgreSQL 파라미터 타입 추론 에러).
+     */
+    private String normalizeKeyword(String keyword) {
+        return (keyword == null || keyword.isBlank()) ? "" : keyword.trim();
     }
 }

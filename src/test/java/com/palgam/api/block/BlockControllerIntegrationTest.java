@@ -86,6 +86,52 @@ class BlockControllerIntegrationTest {
 
     @Test
     @Transactional
+    @DisplayName("keyword로 검색하면 title에 그 문자열을 포함한 블록만 반환한다")
+    void filtersByKeywordInTitle() throws Exception {
+        Block matching = saveBlock("로봇청소기 신제품");
+        saveBlock("전자동 커피머신");
+
+        mockMvc.perform(get("/api/blocks")
+                        .param("keyword", "로봇청소기")
+                        .header(HttpHeaders.AUTHORIZATION, bearer()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items[*].id")
+                        .value(org.hamcrest.Matchers.hasItem(matching.getId().intValue())))
+                .andExpect(jsonPath("$.data.items[*].title")
+                        .value(org.hamcrest.Matchers.everyItem(
+                                org.hamcrest.Matchers.containsString("로봇청소기"))));
+    }
+
+    @Test
+    @Transactional
+    @DisplayName("keyword는 대소문자를 구분하지 않는다")
+    void keywordSearchIsCaseInsensitive() throws Exception {
+        Block block = saveBlock("Roborock Saros Z70");
+
+        mockMvc.perform(get("/api/blocks")
+                        .param("keyword", "roborock")
+                        .header(HttpHeaders.AUTHORIZATION, bearer()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items[*].id")
+                        .value(org.hamcrest.Matchers.hasItem(block.getId().intValue())));
+    }
+
+    @Test
+    @Transactional
+    @DisplayName("keyword가 빈 문자열이면 전체 목록을 반환한다")
+    void blankKeywordReturnsFullList() throws Exception {
+        saveBlock("빈 키워드 테스트 블록");
+
+        mockMvc.perform(get("/api/blocks")
+                        .param("keyword", "")
+                        .header(HttpHeaders.AUTHORIZATION, bearer()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.totalCount")
+                        .value(org.hamcrest.Matchers.greaterThanOrEqualTo(1)));
+    }
+
+    @Test
+    @Transactional
     @DisplayName("분석이 없는 블록은 scoreStatus가 PENDING이고 점수가 null이다")
     void returnsPendingWhenAnalysisMissing() throws Exception {
         Block block = saveBlock("분석 전 블록");

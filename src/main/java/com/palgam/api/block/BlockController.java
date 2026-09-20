@@ -51,13 +51,15 @@ public class BlockController {
                     블록을 페이지 단위로 조회한다. 점수는 Block마다 최신 version 분석 값이다.
                     overallScore가 null이면 미산출이고 0.00은 측정된 값이다.
                     coverage가 1.00 미만이면 일부 축만 반영된 부분 점수이며 scoreStatus가 PARTIAL이다.
+                    keyword를 지정하면 title에 그 문자열이 포함된(대소문자 무시) Block만 반환한다.
                     """)
     @SecurityRequirement(name = "bearerAuth")
     public ApiResponse<BlockListResponse> findBlocks(
             @AuthenticationPrincipal Long memberId,
             @RequestParam(defaultValue = "0") @Min(0) int page,
-            @RequestParam(defaultValue = "20") @Min(1) @Max(MAX_PAGE_SIZE) int size) {
-        return ApiResponse.ok(blockQueryService.findBlocks(memberId, page, size));
+            @RequestParam(defaultValue = "20") @Min(1) @Max(MAX_PAGE_SIZE) int size,
+            @RequestParam(required = false) String keyword) {
+        return ApiResponse.ok(blockQueryService.findBlocks(memberId, page, size, keyword));
     }
 
     @GetMapping("/counts")
