@@ -33,7 +33,7 @@ public class DashboardController {
     @GetMapping("/trends")
     @Operation(summary = "카테고리별 급상승 추이 조회",
             description = "period=WEEKLY(기본)면 최근 4주를 주 단위로, DAILY면 최근 7일을 일 단위로 "
-                    + "RelationType(4종)별 신규 Block 개수를 반환한다.")
+                    + "BusinessDivision(4종)별 신규 Block 개수를 반환한다.")
     @SecurityRequirement(name = "bearerAuth")
     public ApiResponse<DashboardTrendsResponse> trends(
             @RequestParam(defaultValue = "WEEKLY") TrendPeriod period) {

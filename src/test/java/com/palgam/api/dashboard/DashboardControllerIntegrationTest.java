@@ -89,13 +89,13 @@ class DashboardControllerIntegrationTest {
         return day.getMonthValue() + "월 " + day.getDayOfMonth() + "일";
     }
 
-    private void insertBlock(String title, String relationType, Instant createdAt) {
+    private void insertBlock(String title, String businessDivision, Instant createdAt) {
         jdbcTemplate.update(
                 """
-                insert into block (title, business_division, relation_type, keywords, created_at, updated_at)
-                values (?, 'LIVING_SOLUTION', ?, '[]'::jsonb, ?, ?)
+                insert into block (title, business_division, keywords, created_at, updated_at)
+                values (?, ?, '[]'::jsonb, ?, ?)
                 """,
-                title, relationType, Timestamp.from(createdAt), Timestamp.from(createdAt));
+                title, businessDivision, Timestamp.from(createdAt), Timestamp.from(createdAt));
     }
 
     private Block createBlockWithScore(String title, BusinessDivision businessDivision, BigDecimal score, Instant analyzedAt) {
@@ -122,11 +122,11 @@ class DashboardControllerIntegrationTest {
         Instant threeWeeksAgoInstant = thisMonday.minusWeeks(3).atStartOfDay(KST).plusHours(1).toInstant();
         Instant outsideWindowInstant = thisMonday.minusWeeks(5).atStartOfDay(KST).plusHours(1).toInstant();
 
-        insertBlock("이번 주 블록", "FUTURE", thisWeekInstant);
-        insertBlock("3주 전 블록", "INNOVATION", threeWeeksAgoInstant);
-        insertBlock("창 밖 블록(5주 전)", "STABLE", outsideWindowInstant);
+        insertBlock("이번 주 블록", "LIVING_SOLUTION", thisWeekInstant);
+        insertBlock("3주 전 블록", "KITCHEN_SOLUTION", threeWeeksAgoInstant);
+        insertBlock("창 밖 블록(5주 전)", "BUILTIN_COOKING", outsideWindowInstant);
 
-        // RelationType.values() 순서: FUTURE(0), INNOVATION(1), STABLE(2), EXPANSION(3)
+        // BusinessDivision.values() 순서: LIVING_SOLUTION(0), KITCHEN_SOLUTION(1), BUILTIN_COOKING(2), COMPONENT_SOLUTION(3)
         mockMvc.perform(get("/api/dashboard/trends").param("period", "WEEKLY")
                         .header("Authorization", "Bearer " + accessToken))
                 .andExpect(status().isOk())
@@ -134,12 +134,13 @@ class DashboardControllerIntegrationTest {
                 .andExpect(jsonPath("$.data.items[0].period").value(weekLabel(thisMonday.minusWeeks(3))))
                 .andExpect(jsonPath("$.data.items[3].period").value(weekLabel(thisMonday)))
                 .andExpect(jsonPath("$.data.items[0].categories.length()").value(4))
-                .andExpect(jsonPath("$.data.items[0].categories[1].relationType").value("INNOVATION"))
+                .andExpect(jsonPath("$.data.items[0].categories[1].businessDivision").value("KITCHEN_SOLUTION"))
                 .andExpect(jsonPath("$.data.items[0].categories[1].count").value(1))
-                .andExpect(jsonPath("$.data.items[3].categories[0].relationType").value("FUTURE"))
+                .andExpect(jsonPath("$.data.items[3].categories[0].businessDivision").value("LIVING_SOLUTION"))
                 .andExpect(jsonPath("$.data.items[3].categories[0].count").value(1))
+                .andExpect(jsonPath("$.data.items[0].categories[2].businessDivision").value("BUILTIN_COOKING"))
                 .andExpect(jsonPath("$.data.items[0].categories[2].count").value(0))
-                .andExpect(jsonPath("$.data.items[3].categories[2].count").value(0));
+                .andExpect(jsonPath("$.data.items[3].categories[3].count").value(0));
     }
 
     @Test
@@ -151,21 +152,22 @@ class DashboardControllerIntegrationTest {
         Instant sixDaysAgoInstant = today.minusDays(6).atStartOfDay(KST).plusHours(1).toInstant();
         Instant outsideWindowInstant = today.minusDays(8).atStartOfDay(KST).plusHours(1).toInstant();
 
-        insertBlock("오늘 블록", "EXPANSION", todayInstant);
-        insertBlock("6일 전 블록", "FUTURE", sixDaysAgoInstant);
-        insertBlock("창 밖 블록(8일 전)", "STABLE", outsideWindowInstant);
+        insertBlock("오늘 블록", "COMPONENT_SOLUTION", todayInstant);
+        insertBlock("6일 전 블록", "LIVING_SOLUTION", sixDaysAgoInstant);
+        insertBlock("창 밖 블록(8일 전)", "BUILTIN_COOKING", outsideWindowInstant);
 
-        // RelationType.values() 순서: FUTURE(0), INNOVATION(1), STABLE(2), EXPANSION(3)
+        // BusinessDivision.values() 순서: LIVING_SOLUTION(0), KITCHEN_SOLUTION(1), BUILTIN_COOKING(2), COMPONENT_SOLUTION(3)
         mockMvc.perform(get("/api/dashboard/trends").param("period", "DAILY")
                         .header("Authorization", "Bearer " + accessToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.items.length()").value(7))
                 .andExpect(jsonPath("$.data.items[0].period").value(dayLabel(today.minusDays(6))))
                 .andExpect(jsonPath("$.data.items[6].period").value(dayLabel(today)))
-                .andExpect(jsonPath("$.data.items[0].categories[0].relationType").value("FUTURE"))
+                .andExpect(jsonPath("$.data.items[0].categories[0].businessDivision").value("LIVING_SOLUTION"))
                 .andExpect(jsonPath("$.data.items[0].categories[0].count").value(1))
-                .andExpect(jsonPath("$.data.items[6].categories[3].relationType").value("EXPANSION"))
+                .andExpect(jsonPath("$.data.items[6].categories[3].businessDivision").value("COMPONENT_SOLUTION"))
                 .andExpect(jsonPath("$.data.items[6].categories[3].count").value(1))
+                .andExpect(jsonPath("$.data.items[0].categories[2].businessDivision").value("BUILTIN_COOKING"))
                 .andExpect(jsonPath("$.data.items[0].categories[2].count").value(0));
     }
 
@@ -176,21 +178,6 @@ class DashboardControllerIntegrationTest {
         mockMvc.perform(get("/api/dashboard/trends").header("Authorization", "Bearer " + accessToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.items.length()").value(4));
-    }
-
-    @Test
-    @Transactional
-    @DisplayName("relationType이 없는 Block은 어느 카테고리에도 집계되지 않는다")
-    void unclassifiedBlockIsNotCounted() throws Exception {
-        insertBlock("미분류 블록", null, thisWeekMonday().atStartOfDay(KST).plusHours(1).toInstant());
-
-        mockMvc.perform(get("/api/dashboard/trends").param("period", "WEEKLY")
-                        .header("Authorization", "Bearer " + accessToken))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.items[3].categories[0].count").value(0))
-                .andExpect(jsonPath("$.data.items[3].categories[1].count").value(0))
-                .andExpect(jsonPath("$.data.items[3].categories[2].count").value(0))
-                .andExpect(jsonPath("$.data.items[3].categories[3].count").value(0));
     }
 
     @Test

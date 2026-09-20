@@ -1,9 +1,9 @@
 package com.palgam.api.dashboard.dto;
 
-import com.palgam.domain.collection.RelationType;
+import com.palgam.domain.common.BusinessDivision;
 
 public record CategoryCountResponse(
-        RelationType relationType,
+        BusinessDivision businessDivision,
         long count
 ) {
 }
