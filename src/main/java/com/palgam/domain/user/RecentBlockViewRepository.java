@@ -1,5 +1,6 @@
 package com.palgam.domain.user;
 
+import com.palgam.domain.common.BusinessDivision;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
@@ -16,6 +17,10 @@ public interface RecentBlockViewRepository extends JpaRepository<RecentBlockView
 
     /** 사용자가 마지막으로 연 Block 최신 20개. {@code docs/specs/user-recent-signals.md} 참고. */
     List<RecentBlockView> findTop20ByUserIdOrderByViewedAtDesc(Long userId);
+
+    /** 특정 사업부로 필터링한 최신 20개 — 필터링을 먼저 적용한 뒤 그 안에서 최신 20개를 뽑는다. */
+    List<RecentBlockView> findTop20ByUserIdAndBlockBusinessDivisionOrderByViewedAtDesc(
+            Long userId, BusinessDivision businessDivision);
 
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query(value = """
