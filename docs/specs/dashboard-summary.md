@@ -16,7 +16,7 @@
 2. 서버가 accessToken의 subject(userId)로 사용자를 조회하고, **갱신 전** `users.last_visited_at` 기준으로 그 이후 생성된 Block 수(`newSeedCountSinceLastVisit`)를 계산한다
 3. `users.last_visited_at`을 지금 시각으로 갱신한다(이 조회 자체가 "방문"이다)
 4. 이번 주(월요일 0시 KST~지금) 신규 Block 수, 급상승 Block 수, 고득점 Block 수를 계산하고, 각각 지난주 같은 기준값과 비교해 `weekOverWeekChange`를 함께 반환한다
-5. 이번 주(월요일 기준) `weekly_insight`(전체 사업부, `business_division IS NULL`)에 이미 저장된 요약이 있으면 그걸 반환하고, 없으면 고득점 Block 상위 5개의 제목+요약을 입력으로 Claude Haiku를 호출해 3줄 요약을 생성한 뒤 저장하고 반환한다
+5. 이번 주(월요일 기준) `weekly_insight`(전체 사업부, `business_division IS NULL`)에 이미 저장된 요약이 있으면 그걸 반환하고, 없으면 고득점 Block 상위 5개의 제목+요약을 입력으로 Claude Haiku를 호출해 공백 포함 최대 150자 요약을 생성한 뒤 저장하고 반환한다
 6. 전체 Block의 최신 overallScore를 5단계 구간별로 집계해 반환한다
 
 ## API 계약
@@ -72,7 +72,7 @@ Query/Path Params, Request Body 없음.
 | `risingSignalCount.weekOverWeekChange` | 같은 비교를 한 주 앞으로 당겨 계산한 값과의 차이 — "이번 주 월요일 0시 시점 최신 overallScore가 2주 전 월요일 0시 시점보다 큰 Block 수"를 빼서 구한다 |
 | `highScoreSignalCount.count` | 지금 시점 최신 overallScore가 `dashboard.high-score-threshold`(설정값, 기본 `46`) 이상인 Block 수 |
 | `highScoreSignalCount.weekOverWeekChange` | 이번 주 카운트 − "이번 주 월요일 0시(=지난주 마지막 시점)" 스냅샷 기준 같은 조건 카운트 |
-| `weeklyTrendSummary` | 고득점 Block(overallScore ≥ 임계값) 상위 5개의 제목+요약을 입력으로 Claude Haiku가 생성한 한국어 3줄 요약. 주 1회 생성해 `weekly_insight`(전체 사업부)에 캐시한다. 고득점 Block이 하나도 없거나, `CLAUDE_API_KEY`가 설정되지 않았거나, 호출이 실패하면 `null`(이 경우 캐시하지 않아 다음 요청에서 다시 시도한다) |
+| `weeklyTrendSummary` | 고득점 Block(overallScore ≥ 임계값) 상위 5개의 제목+요약을 입력으로 Claude Haiku가 생성한, 공백 포함 최대 150자 한국어 요약(모델이 지시를 안 지켜 더 길게 나올 수는 있다 — 서버가 강제로 자르지는 않는다). 주 1회 생성해 `weekly_insight`(전체 사업부)에 캐시한다. 고득점 Block이 하나도 없거나, `CLAUDE_API_KEY`가 설정되지 않았거나, 호출이 실패하면 `null`(이 경우 캐시하지 않아 다음 요청에서 다시 시도한다) |
 | `scoreDistribution` | 최신 overallScore가 있는 Block 전부의 점수 분포. `tier` 1~5, 구간은 아래 표. **overallScore가 없는 Block은 집계에서 빠진다** — 5개 `count`의 합은 "최신 분석이 있는 Block 수"와 같고, 전체 Block 수와는 다를 수 있다 |
 
 **`scoreDistribution` 구간**
@@ -98,7 +98,7 @@ Query/Path Params, Request Body 없음.
 - [ ] 각 카운트(신규/급상승/고득점)가 정의된 기준대로 정확히 집계된다
 - [ ] `newSeedCountSinceLastVisit`이 갱신 전 `users.last_visited_at` 기준으로 정확히 계산되고, 조회 후 `last_visited_at`이 갱신된다
 - [ ] `weekOverWeekChange`가 이번 주/지난 주 스냅샷 차이로 정확히 계산된다
-- [ ] `weeklyTrendSummary`가 주 1회만 생성되고(같은 주 재요청 시 캐시된 값 재사용), 고득점 Block 기반 3줄 요약으로 나온다
+- [ ] `weeklyTrendSummary`가 주 1회만 생성되고(같은 주 재요청 시 캐시된 값 재사용), 고득점 Block 기반 공백 포함 최대 150자 요약으로 나온다
 - [ ] 고득점 Block이 없거나 AI 호출이 실패해도 `weeklyTrendSummary`만 `null`이고 나머지 응답은 정상이다
 - [ ] `scoreDistribution`의 5개 count 합이 "최신 분석이 있는 Block 수"와 일치한다
 - [ ] 토큰 없이 요청 시 `ApiResponse` 형식으로 401을 반환한다

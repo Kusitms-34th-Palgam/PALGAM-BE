@@ -172,7 +172,7 @@ public class DashboardSummaryService {
         String bullets = blocks.stream()
                 .map(block -> "- " + block.getTitle() + ": " + emptyToDash(block.getSummary()))
                 .collect(Collectors.joining("\n"));
-        return "다음은 이번 주 고득점 트렌드 시드 목록이다. 전체 경향을 한국어 3줄로 요약하라. "
+        return "다음은 이번 주 고득점 트렌드 시드 목록이다. 전체 경향을 공백 포함 최대 150자 이내의 한국어로 요약하라. "
                 + "번호나 불릿 없이 문장으로만 답하라.\n\n" + bullets;
     }
 
