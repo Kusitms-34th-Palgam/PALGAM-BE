@@ -97,12 +97,16 @@ public interface BlockRepository extends JpaRepository<Block, Long> {
      * 대시보드 주요 키워드 순위용. 전체 Block.keywords(JSONB 문자열 배열)를 펼쳐서
      * 키워드별 등장 횟수를 센다. 동률이면 가나다(코드포인트) 오름차순으로 고정해
      * 순위가 흔들리지 않게 한다.
+     *
+     * <p>{@code COLLATE "C"}를 명시한다 — DB 기본 collation(예: {@code en_US.utf8})에
+     * 맡기면 코드포인트 순서를 보장 못 한다. UTF-8 DB에서 {@code C} collation은
+     * 바이트 순서로 비교하며, 이는 코드포인트 순서와 같다.
      */
     @Query(value = """
             select kw as name, count(*) as count
             from block b, jsonb_array_elements_text(b.keywords) as kw
             group by kw
-            order by count(*) desc, kw asc
+            order by count(*) desc, kw COLLATE "C" asc
             limit :limit
             """, nativeQuery = true)
     List<KeywordCount> findTopKeywords(@Param("limit") int limit);
