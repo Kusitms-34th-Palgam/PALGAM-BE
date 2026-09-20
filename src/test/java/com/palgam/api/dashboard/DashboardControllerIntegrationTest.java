@@ -113,6 +113,14 @@ class DashboardControllerIntegrationTest {
                 block, version, score, new BigDecimal("1.00"), null, null, null, analyzedAt));
     }
 
+    private void createBlockWithKeywords(String title, String... keywords) {
+        var keywordsNode = JsonNodeFactory.instance.arrayNode();
+        for (String keyword : keywords) {
+            keywordsNode.add(keyword);
+        }
+        blockRepository.save(new Block(title, null, BusinessDivision.LIVING_SOLUTION, null, keywordsNode));
+    }
+
     @Test
     @Transactional
     @DisplayName("period=WEEKLY면 이번 주를 포함한 최근 4주를 오래된 것부터 반환하고, 창 밖의 Block은 집계 안 한다")
@@ -306,6 +314,59 @@ class DashboardControllerIntegrationTest {
     @DisplayName("토큰 없이 주목할 시드 순위를 요청하면 401을 반환한다")
     void rejectsTopSignalsWithoutToken() throws Exception {
         mockMvc.perform(get("/api/dashboard/top-signals"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.error.code").value("AUTH_002"));
+    }
+
+    @Test
+    @Transactional
+    @DisplayName("전체 Block의 keywords 등장 횟수를 내림차순으로 집계해 순위를 매긴다")
+    void ranksKeywordsByOccurrenceCountDescending() throws Exception {
+        createBlockWithKeywords("블록1", "로봇청소기", "가전");
+        createBlockWithKeywords("블록2", "로봇청소기", "가전");
+        createBlockWithKeywords("블록3", "로봇청소기");
+
+        mockMvc.perform(get("/api/dashboard/rankings").header("Authorization", "Bearer " + accessToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items[0].rank").value(1))
+                .andExpect(jsonPath("$.data.items[0].name").value("로봇청소기"))
+                .andExpect(jsonPath("$.data.items[0].count").value(3))
+                .andExpect(jsonPath("$.data.items[1].rank").value(2))
+                .andExpect(jsonPath("$.data.items[1].name").value("가전"))
+                .andExpect(jsonPath("$.data.items[1].count").value(2));
+    }
+
+    @Test
+    @Transactional
+    @DisplayName("등장 횟수가 같으면 가나다순으로 순위를 고정한다")
+    void breaksTiesAlphabeticallyWhenCountsAreEqual() throws Exception {
+        createBlockWithKeywords("블록1", "다라키워드");
+        createBlockWithKeywords("블록2", "가나키워드");
+        createBlockWithKeywords("블록3", "나다키워드");
+
+        mockMvc.perform(get("/api/dashboard/rankings").header("Authorization", "Bearer " + accessToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items[0].name").value("가나키워드"))
+                .andExpect(jsonPath("$.data.items[1].name").value("나다키워드"))
+                .andExpect(jsonPath("$.data.items[2].name").value("다라키워드"));
+    }
+
+    @Test
+    @Transactional
+    @DisplayName("서로 다른 키워드가 8개 미만이면 있는 만큼만 반환한다")
+    void returnsFewerThanEightWhenNotEnoughDistinctKeywords() throws Exception {
+        createBlockWithKeywords("블록1", "유일키워드A");
+        createBlockWithKeywords("블록2", "유일키워드B");
+
+        mockMvc.perform(get("/api/dashboard/rankings").header("Authorization", "Bearer " + accessToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items.length()").value(2));
+    }
+
+    @Test
+    @DisplayName("토큰 없이 주요 키워드 순위를 요청하면 401을 반환한다")
+    void rejectsRankingsWithoutToken() throws Exception {
+        mockMvc.perform(get("/api/dashboard/rankings"))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.error.code").value("AUTH_002"));
     }

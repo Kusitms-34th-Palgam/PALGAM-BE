@@ -92,4 +92,18 @@ public interface BlockRepository extends JpaRepository<Block, Long> {
               )
             """)
     List<BlockScoreAsOf> findLatestScoreAsOf(@Param("blockIds") List<Long> blockIds, @Param("asOf") Instant asOf);
+
+    /**
+     * 대시보드 주요 키워드 순위용. 전체 Block.keywords(JSONB 문자열 배열)를 펼쳐서
+     * 키워드별 등장 횟수를 센다. 동률이면 가나다(코드포인트) 오름차순으로 고정해
+     * 순위가 흔들리지 않게 한다.
+     */
+    @Query(value = """
+            select kw as name, count(*) as count
+            from block b, jsonb_array_elements_text(b.keywords) as kw
+            group by kw
+            order by count(*) desc, kw asc
+            limit :limit
+            """, nativeQuery = true)
+    List<KeywordCount> findTopKeywords(@Param("limit") int limit);
 }
