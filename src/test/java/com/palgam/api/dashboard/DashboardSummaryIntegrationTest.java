@@ -134,47 +134,52 @@ class DashboardSummaryIntegrationTest {
         Instant lw = toInstant(lastWeekStart);
         Instant twa = toInstant(twoWeeksAgoStart);
         Instant oldTimestamp = tw.minusSeconds(60L * 24 * 3600);
+        // "지금/최신"을 표현할 때 tw + 고정 오프셋을 쓰면, 테스트가 월요일 KST 자정 직후
+        // 그 오프셋 이내에 실행될 경우 실제 now보다 미래 시각이 되어 서비스가 "아직 없는
+        // 분석"으로 취급해버린다. 그래서 실제 벽시계 시각(now, 항상 tw 이후·서비스 호출
+        // 이전)을 캡처해서 쓴다.
+        Instant now = Instant.now();
 
         setLastVisitedAt(lw);
 
         // newSeedCountSinceLastVisit(=3)/newSignalCount 용 — 분석 없는 순수 "생성 시각" 블록
         insertBlockAt("오래된블록", tw.minusSeconds(20L * 24 * 3600));
         insertBlockAt("지난주신규", lw.plusSeconds(3600));
-        insertBlockAt("이번주신규1", tw.plusSeconds(3600));
-        insertBlockAt("이번주신규2", tw.plusSeconds(7200));
+        insertBlockAt("이번주신규1", now);
+        insertBlockAt("이번주신규2", now);
 
         // 급상승: 지금(55) > 지난주월요일 시점(25) -> 이번 주 카운트. 2주전(15)<->이번주월(35)도 상승이라 지난주도 카운트(순변화 0 기여)
         insertBlockAt("급상승블록", oldTimestamp);
         addAnalysis("급상승블록", 1, new BigDecimal("15.00"), twa.minusSeconds(3 * 24 * 3600L));
         addAnalysis("급상승블록", 2, new BigDecimal("25.00"), lw.minusSeconds(24 * 3600L));
         addAnalysis("급상승블록", 3, new BigDecimal("35.00"), tw.minusSeconds(24 * 3600L));
-        addAnalysis("급상승블록", 4, new BigDecimal("55.00"), tw.plusSeconds(3600));
+        addAnalysis("급상승블록", 4, new BigDecimal("55.00"), now);
 
         // 이번주만 급상승: 지금(80)>지난주월(50) 이번주 카운트, 이번주월(45)<2주전(60)이라 지난주는 미카운트 -> 순변화 +1
         insertBlockAt("이번주만급상승블록", oldTimestamp);
         addAnalysis("이번주만급상승블록", 1, new BigDecimal("60.00"), twa.minusSeconds(2 * 24 * 3600L));
         addAnalysis("이번주만급상승블록", 2, new BigDecimal("50.00"), lw.minusSeconds(2 * 24 * 3600L));
         addAnalysis("이번주만급상승블록", 3, new BigDecimal("45.00"), tw.minusSeconds(2 * 24 * 3600L));
-        addAnalysis("이번주만급상승블록", 4, new BigDecimal("80.00"), tw.plusSeconds(3600));
+        addAnalysis("이번주만급상승블록", 4, new BigDecimal("80.00"), now);
 
         // 급상승 아님: 지금(70) < 지난주월(80)
         insertBlockAt("급상승아님블록", oldTimestamp);
         addAnalysis("급상승아님블록", 1, new BigDecimal("80.00"), lw.minusSeconds(24 * 3600L));
-        addAnalysis("급상승아님블록", 2, new BigDecimal("70.00"), tw.plusSeconds(3600));
+        addAnalysis("급상승아님블록", 2, new BigDecimal("70.00"), now);
 
         // 신규라 비교대상없음: 이번주 월요일 이후에만 분석이 있어 급상승 비교에서 제외. 고득점(90)에는 포함.
         insertBlockAt("신규블록", oldTimestamp);
-        addAnalysis("신규블록", 1, new BigDecimal("90.00"), tw.plusSeconds(3600));
+        addAnalysis("신규블록", 1, new BigDecimal("90.00"), now);
 
         // 점수 분포/고득점 경계용
         insertBlockAt("저득점블록", oldTimestamp);
-        addAnalysis("저득점블록", 1, new BigDecimal("10.00"), tw.plusSeconds(3600));
+        addAnalysis("저득점블록", 1, new BigDecimal("10.00"), now);
         insertBlockAt("영점블록", oldTimestamp);
-        addAnalysis("영점블록", 1, new BigDecimal("0.00"), tw.plusSeconds(3600));
+        addAnalysis("영점블록", 1, new BigDecimal("0.00"), now);
         insertBlockAt("34점블록", oldTimestamp);
-        addAnalysis("34점블록", 1, new BigDecimal("34.00"), tw.plusSeconds(3600));
+        addAnalysis("34점블록", 1, new BigDecimal("34.00"), now);
         insertBlockAt("46점블록", oldTimestamp);
-        addAnalysis("46점블록", 1, new BigDecimal("46.00"), tw.plusSeconds(3600));
+        addAnalysis("46점블록", 1, new BigDecimal("46.00"), now);
         insertBlockAt("무점수블록", oldTimestamp);
 
         String body = mockMvc.perform(get("/api/dashboard/summary").header("Authorization", "Bearer " + accessToken))
