@@ -7,6 +7,7 @@ import com.palgam.domain.analysis.BlockAnalysis;
 import com.palgam.domain.analysis.BlockAnalysisRepository;
 import com.palgam.domain.collection.Block;
 import com.palgam.domain.collection.BlockRepository;
+import com.palgam.domain.common.BusinessDivision;
 import com.palgam.domain.user.BookmarkRepository;
 import com.palgam.domain.user.RecentBlockView;
 import com.palgam.domain.user.RecentBlockViewRepository;
@@ -52,9 +53,15 @@ public class UserQueryService {
         return UserMeResponse.from(user);
     }
 
-    /** 최근 조회한 Block 최신 20개, viewedAt 내림차순. {@code docs/specs/user-recent-signals.md} 참고. */
-    public List<RecentSignalResponse> getRecentSignals(Long userId) {
-        List<RecentBlockView> views = recentBlockViewRepository.findTop20ByUserIdOrderByViewedAtDesc(userId);
+    /**
+     * 최근 조회한 Block 최신 20개, viewedAt 내림차순. businessDivision이 주어지면 그 사업부로
+     * 먼저 필터링한 뒤 그 안에서 최신 20개를 뽑는다. {@code docs/specs/user-recent-signals.md} 참고.
+     */
+    public List<RecentSignalResponse> getRecentSignals(Long userId, BusinessDivision businessDivision) {
+        List<RecentBlockView> views = businessDivision == null
+                ? recentBlockViewRepository.findTop20ByUserIdOrderByViewedAtDesc(userId)
+                : recentBlockViewRepository.findTop20ByUserIdAndBlockBusinessDivisionOrderByViewedAtDesc(
+                        userId, businessDivision);
         if (views.isEmpty()) {
             return List.of();
         }

@@ -269,4 +269,78 @@ class UserControllerIntegrationTest {
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.error.code").value("AUTH_002"));
     }
+
+    @Test
+    @Transactional
+    @DisplayName("businessDivision으로 필터링하면 그 사업부 블록만 최신 순으로 반환한다")
+    void filtersRecentSignalsByBusinessDivision() throws Exception {
+        String accessToken = jwtProvider.createAccessToken(seededUser.getId());
+        Instant now = Instant.now();
+
+        Block living = blockRepository.save(new Block(
+                "리빙 블록", null, BusinessDivision.LIVING_SOLUTION, null, JsonNodeFactory.instance.arrayNode()));
+        Block kitchen = blockRepository.save(new Block(
+                "키친 블록", null, BusinessDivision.KITCHEN_SOLUTION, null, JsonNodeFactory.instance.arrayNode()));
+        recentBlockViewRepository.save(new RecentBlockView(seededUser, living, now.minus(1, ChronoUnit.HOURS)));
+        recentBlockViewRepository.save(new RecentBlockView(seededUser, kitchen, now));
+
+        mockMvc.perform(get("/api/users/me/recent-signals")
+                        .header("Authorization", "Bearer " + accessToken)
+                        .param("businessDivision", "LIVING_SOLUTION"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.length()").value(1))
+                .andExpect(jsonPath("$.data[0].blockId").value(living.getId()));
+    }
+
+    @Test
+    @Transactional
+    @DisplayName("필터링된 사업부 기록이 21개 이상이어도 그 안에서 최신 20개까지만 반환한다")
+    void limitsFilteredRecentSignalsToTwenty() throws Exception {
+        String accessToken = jwtProvider.createAccessToken(seededUser.getId());
+        Instant now = Instant.now();
+
+        Block oldestLiving = blockRepository.save(new Block(
+                "가장 오래된 리빙 블록", null, BusinessDivision.LIVING_SOLUTION, null,
+                JsonNodeFactory.instance.arrayNode()));
+        recentBlockViewRepository.save(
+                new RecentBlockView(seededUser, oldestLiving, now.minus(30, ChronoUnit.HOURS)));
+
+        for (int i = 0; i < 20; i++) {
+            Block block = blockRepository.save(new Block(
+                    "리빙 블록 " + i, null, BusinessDivision.LIVING_SOLUTION, null,
+                    JsonNodeFactory.instance.arrayNode()));
+            recentBlockViewRepository.save(new RecentBlockView(seededUser, block, now.minus(i, ChronoUnit.HOURS)));
+        }
+        // 다른 사업부 블록은 가장 최근이어도 필터링에 안 걸려야 한다
+        Block kitchen = blockRepository.save(new Block(
+                "키친 블록", null, BusinessDivision.KITCHEN_SOLUTION, null, JsonNodeFactory.instance.arrayNode()));
+        recentBlockViewRepository.save(new RecentBlockView(seededUser, kitchen, now.plus(1, ChronoUnit.HOURS)));
+
+        String responseBody = mockMvc.perform(get("/api/users/me/recent-signals")
+                        .header("Authorization", "Bearer " + accessToken)
+                        .param("businessDivision", "LIVING_SOLUTION"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.length()").value(20))
+                .andReturn().getResponse().getContentAsString();
+
+        List<RecentSignalResponse> signals = objectMapper.readValue(
+                        responseBody, new TypeReference<ApiResponse<List<RecentSignalResponse>>>() {
+                        })
+                .data();
+        assertThat(signals).extracting(RecentSignalResponse::blockId)
+                .doesNotContain(oldestLiving.getId(), kitchen.getId());
+    }
+
+    @Test
+    @Transactional
+    @DisplayName("businessDivision이 정의된 코드가 아니면 400을 반환한다")
+    void rejectsUnknownBusinessDivisionOnRecentSignals() throws Exception {
+        String accessToken = jwtProvider.createAccessToken(seededUser.getId());
+
+        mockMvc.perform(get("/api/users/me/recent-signals")
+                        .header("Authorization", "Bearer " + accessToken)
+                        .param("businessDivision", "NOT_A_DIVISION"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.code").value("COMMON_001"));
+    }
 }
