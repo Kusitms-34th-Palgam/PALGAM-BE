@@ -130,6 +130,11 @@ class BlockDetailContractIntegrationTest {
                 .andExpect(jsonPath("$.data.customerEvidence.evidence[0].date").value("2026-09-01"))
                 .andExpect(jsonPath("$.data.customerEvidence.evidence[0].url")
                         .value("https://example.com/evidence"))
+                .andExpect(jsonPath("$.data.customerEvidence.evidence[0].sourceType").doesNotExist())
+                .andExpect(jsonPath("$.data.customerEvidence.sourceCounts.length()").value(5))
+                .andExpect(jsonPath("$.data.customerEvidence.sourceCounts[0].displayGroup").value("COMMUNITY"))
+                .andExpect(jsonPath("$.data.customerEvidence.sourceCounts[0].count").value(0))
+                .andExpect(jsonPath("$.data.customerEvidence.totalEvidenceCount").value(0))
                 .andExpect(jsonPath("$.data.market.historicalCagr").doesNotExist())
                 .andExpect(jsonPath("$.data.market.historicalCagrNote")
                         .value("비교 가능한 과거 데이터 없음"))
@@ -531,6 +536,71 @@ class BlockDetailContractIntegrationTest {
                 .isInstanceOf(UncategorizedSQLException.class);
     }
 
+    @Test
+    @Transactional
+    @DisplayName("고객 근거는 12종 출처를 5개 그룹으로 매핑하고 THIRD_PARTY canonical 근거만 센다")
+    void aggregatesCustomerEvidenceSources() throws Exception {
+        Block block = saveBlock("고객 근거 출처 집계 블록");
+        long snapshotId = insertSnapshot(block.getId(), 1, "READY", "70.67", null);
+        insertAxes(snapshotId);
+        String[] types = {
+                "COMMUNITY_POST", "QA_POST", "BLOG_POST",
+                "BLOG_REVIEW", "MARKETPLACE_REVIEW", "VIDEO_REVIEW",
+                "NEWS_ARTICLE", "OFFICIAL_PRODUCT",
+                "RESEARCH_PAPER", "CODE_REPOSITORY", "PATENT", "MARKET_REPORT"
+        };
+        for (int index = 0; index < types.length; index++) {
+            insertClassifiedEvidence(snapshotId, index + 1, types[index], "THIRD_PARTY", "canonical-" + index);
+        }
+        insertClassifiedEvidence(snapshotId, 13, "COMMUNITY_POST", "THIRD_PARTY", "canonical-0");
+        insertClassifiedEvidence(snapshotId, 14, "OFFICIAL_PRODUCT", "INTERESTED", "interested-official");
+        insertClassifiedEvidence(snapshotId, 15, "NEWS_ARTICLE", "DISCOVERY", "discovery-news");
+        jdbcTemplate.queryForObject("select assert_block_customer_evidence_classification_complete()", Object.class);
+
+        mockMvc.perform(get("/api/blocks/{blockId}", block.getId())
+                        .header(HttpHeaders.AUTHORIZATION, bearer()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.customerEvidence.sourceCounts.length()").value(5))
+                .andExpect(jsonPath("$.data.customerEvidence.sourceCounts[0].displayGroup").value("COMMUNITY"))
+                .andExpect(jsonPath("$.data.customerEvidence.sourceCounts[0].label").value("커뮤니티"))
+                .andExpect(jsonPath("$.data.customerEvidence.sourceCounts[0].count").value(3))
+                .andExpect(jsonPath("$.data.customerEvidence.sourceCounts[1].count").value(3))
+                .andExpect(jsonPath("$.data.customerEvidence.sourceCounts[2].count").value(2))
+                .andExpect(jsonPath("$.data.customerEvidence.sourceCounts[3].count").value(3))
+                .andExpect(jsonPath("$.data.customerEvidence.sourceCounts[4].count").value(1))
+                .andExpect(jsonPath("$.data.customerEvidence.totalEvidenceCount").value(12))
+                .andExpect(jsonPath("$.data.customerEvidence.evidence[0].sourceType").value("COMMUNITY_POST"))
+                .andExpect(jsonPath("$.data.customerEvidence.evidence[0].displayGroup").value("COMMUNITY"))
+                .andExpect(jsonPath("$.data.customerEvidence.evidence[8].displayGroup").value("TECHNICAL"))
+                .andExpect(jsonPath("$.data.customerEvidence.evidence[11].displayGroup").value("MARKET"));
+    }
+
+    @Test
+    @Transactional
+    @DisplayName("알 수 없는 고객 근거 출처 유형을 거부한다")
+    void rejectsUnknownCustomerEvidenceSourceType() {
+        Block block = saveBlock("고객 근거 분류 제약 블록");
+        long snapshotId = insertSnapshot(block.getId(), 1, "READY", "70.67", null);
+
+        assertThatThrownBy(() -> insertClassifiedEvidence(
+                snapshotId, 1, "UNKNOWN_SOURCE", "THIRD_PARTY", "unknown"))
+                .isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    @Test
+    @Transactional
+    @DisplayName("같은 canonical 고객 근거의 서로 다른 유형을 거부한다")
+    void rejectsConflictingCanonicalCustomerEvidenceSourceTypes() {
+        Block block = saveBlock("고객 근거 canonical 분류 제약 블록");
+        long snapshotId = insertSnapshot(block.getId(), 1, "READY", "70.67", null);
+
+        insertClassifiedEvidence(snapshotId, 2, "BLOG_POST", "THIRD_PARTY", "same-document");
+        insertClassifiedEvidence(snapshotId, 3, "BLOG_REVIEW", "THIRD_PARTY", "same-document");
+        assertThatThrownBy(() -> jdbcTemplate.queryForObject(
+                "select assert_block_customer_evidence_classification_complete()", Object.class))
+                .isInstanceOf(UncategorizedSQLException.class);
+    }
+
     private void insertV11Observation(long snapshotId, String observationId, String role, Integer slot, String kind, String name) {
         insertV11Observation(snapshotId, observationId, role, slot, kind, name, true);
     }
@@ -812,6 +882,29 @@ class BlockDetailContractIntegrationTest {
                 """,
                 snapshotId,
                 Date.valueOf(LocalDate.of(2026, 9, 1)));
+    }
+
+    private void insertClassifiedEvidence(
+            long snapshotId,
+            int displayOrder,
+            String sourceType,
+            String sourceRole,
+            String canonicalKey
+    ) {
+        jdbcTemplate.update(
+                """
+                insert into block_customer_evidence (
+                    snapshot_id, display_order, title, evidence_date, summary, url,
+                    source_type, source_role, channel, canonical_key, duplicate_of_canonical_key
+                ) values (?, ?, ?, DATE '2026-09-01', '근거 요약', ?, ?, ?, 'fixture-channel', ?, null)
+                """,
+                snapshotId,
+                displayOrder,
+                sourceType + " 근거",
+                "https://example.com/evidence/" + displayOrder,
+                sourceType,
+                sourceRole,
+                canonicalKey);
     }
 
     private void insertSeries(long snapshotId) {

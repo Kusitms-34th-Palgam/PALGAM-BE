@@ -6,6 +6,55 @@ ALTER TABLE block_detail_snapshot
     ADD COLUMN input_bundle_sha256 CHAR(64),
     ADD COLUMN canonical_content_sha256 CHAR(64);
 
+-- Customer evidence classification is decided by AI. Display groups and counts are
+-- derived by Spring, so they are deliberately not persisted. Legacy V9/V10 children
+-- remain nullable and are never inferred from their URL or title.
+ALTER TABLE block_customer_evidence
+    ADD COLUMN source_type VARCHAR(30),
+    ADD COLUMN source_role VARCHAR(20),
+    ADD COLUMN channel VARCHAR(100),
+    ADD COLUMN canonical_key VARCHAR(500),
+    ADD COLUMN duplicate_of_canonical_key VARCHAR(500),
+    ADD CONSTRAINT ck_block_customer_evidence_source_type CHECK (
+        source_type IS NULL OR source_type IN (
+            'COMMUNITY_POST', 'QA_POST', 'BLOG_POST', 'BLOG_REVIEW',
+            'MARKETPLACE_REVIEW', 'VIDEO_REVIEW', 'NEWS_ARTICLE', 'OFFICIAL_PRODUCT',
+            'RESEARCH_PAPER', 'CODE_REPOSITORY', 'PATENT', 'MARKET_REPORT'
+        )
+    ),
+    ADD CONSTRAINT ck_block_customer_evidence_source_role CHECK (
+        source_role IS NULL OR source_role IN ('DISCOVERY', 'INTERESTED', 'THIRD_PARTY')
+    ),
+    ADD CONSTRAINT ck_block_customer_evidence_v11_metadata CHECK (
+        (source_type IS NULL AND source_role IS NULL AND channel IS NULL
+            AND canonical_key IS NULL AND duplicate_of_canonical_key IS NULL)
+        OR (source_type IS NOT NULL AND source_role IS NOT NULL
+            AND channel IS NOT NULL AND btrim(channel) <> ''
+            AND canonical_key IS NOT NULL AND btrim(canonical_key) <> '')
+    );
+CREATE INDEX idx_block_customer_evidence_snapshot_role_canonical
+    ON block_customer_evidence (snapshot_id, source_role, canonical_key);
+
+-- A canonical document cannot belong to two media types in one snapshot. The AI load
+-- transaction calls this after inserting all evidence children and before COMMIT.
+CREATE FUNCTION assert_block_customer_evidence_classification_complete() RETURNS void AS $$
+DECLARE
+    violations INT;
+BEGIN
+    SELECT count(*) INTO violations
+    FROM (
+        SELECT snapshot_id, canonical_key
+        FROM block_customer_evidence
+        WHERE canonical_key IS NOT NULL
+        GROUP BY snapshot_id, canonical_key
+        HAVING count(DISTINCT source_type) <> 1
+    ) invalid;
+    IF violations > 0 THEN
+        RAISE EXCEPTION '같은 canonical_key에 서로 다른 고객 근거 source_type이 지정된 그룹 %건이 있다', violations;
+    END IF;
+END;
+$$ LANGUAGE plpgsql;
+
 ALTER TABLE block_detail_snapshot
     ADD CONSTRAINT ck_block_detail_snapshot_v11_sha256 CHECK (
         (input_bundle_sha256 IS NULL AND canonical_content_sha256 IS NULL)

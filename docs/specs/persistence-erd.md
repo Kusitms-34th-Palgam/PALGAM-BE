@@ -320,10 +320,17 @@ Python은 고정된 `MegaTrend.code` 목록을 AI 입력에 포함하고, 최대
 상세 응답의 `businessType`은 신규 스냅샷 컬럼이 아니라 기존 `block.business_division`을 그대로 읽는다. 따라서 리빙솔루션 코드는 기존과 동일한 `LIVING_SOLUTION`이며 `LIVING` 같은 별도 축약값을 만들지 않는다. 또한 신규 상세 Overall은 `competitive_positioning_coordinate.market_activity_x/lg_deficit_y` 또는 `positioning_map_block.relative_x/relative_y`를 변경하거나 대체하지 않는다. 포지셔닝맵은 기존 좌표 스냅샷 계약을 계속 사용한다.
 
 - `block_customer_evidence_axis`: 스냅샷별 고객 근거 5축과 표시 순서를 정규화한다.
-- `block_customer_evidence`: 제목·날짜·요약·원본 URL을 보존한다. URL digest는 중복 인덱스에만 쓴다.
+- `block_customer_evidence`: 제목·날짜·요약·원본 URL과 AI가 판정한 출처 유형·역할·채널·canonical 중복 키를 보존한다. URL digest는 중복 인덱스에만 쓴다.
 - `block_market_series`: 연도·값·단위와 표시 순서를 정규화한다.
 - `block_market_citation`: 시장 범위 매핑·이전/현재 규모·각 성장률 중 어떤 원시 관측을 뒷받침하는지(`cited_for`)와 출처 URL·인용문을 정규화한다. 단일 `market_source_*`는 V9 호환 읽기 필드로 남기고, 신규 적재는 복수 인용을 이 테이블에 보존한다.
 - `channels`, `related_products`, `related_technologies`는 문자열 배열 JSONB, `internal_checks`는 객체 JSONB다. 개별 요소를 조회하지 않고 파이프라인 원형과 순서를 보존해야 하는 값만 JSONB로 둔다.
+
+V11 `block_customer_evidence`는 legacy nullable 컬럼 `source_type`, `source_role`, `channel`,
+`canonical_key`, `duplicate_of_canonical_key`를 추가한다. 신규 분류 행은 앞의 네 값이 모두 필수다.
+`source_type`은 `COMMUNITY_POST`, `QA_POST`, `BLOG_POST`, `BLOG_REVIEW`, `MARKETPLACE_REVIEW`,
+`VIDEO_REVIEW`, `NEWS_ARTICLE`, `OFFICIAL_PRODUCT`, `RESEARCH_PAPER`, `CODE_REPOSITORY`, `PATENT`,
+`MARKET_REPORT` 중 하나고, `source_role`은 `DISCOVERY`, `INTERESTED`, `THIRD_PARTY` 중 하나다.
+`display_group`과 집계값은 저장하지 않는다. V9/V10 행은 이 값을 추정 backfill하지 않는다.
 
 Python은 이 테이블들을 `(block_id, version)` 기준으로 멱등 적재하고 `formula_version`, `dataset_version`, `analyzed_at`을 남긴다. Spring은 AI 원시 결과·점수의 재계산·결측 보정·AI 호출을 하지 않는다. 단, API 표시 계약인 `scopeLabel`, `growthRateChangePp`, `growthTrend`, `growthTrendLabel`은 저장된 원시값을 BE가 결정한다. 스키마와 제약은 PALGAM-BE Flyway가 단일 소유한다.
 
@@ -386,7 +393,10 @@ match=true면 O=0, 아니면 네 경쟁사 true 개수 × 25와 O가 정확히 �
 SELECT assert_block_lg_opportunity_provenance_complete();
 ```
 
-AI 생성 SQL은 parent 및 모든 V11 자식을 쓴 뒤 COMMIT 직전에 이 함수를 호출한다.
+AI 생성 SQL은 parent 및 모든 V11 자식을 쓴 뒤 COMMIT 직전에 이 함수와
+`assert_block_customer_evidence_classification_complete()`를 호출한다. 후자는 같은
+`(snapshot_id, canonical_key)`에 서로 다른 `source_type`이 저장되면 실패한다. Spring은
+`THIRD_PARTY` 행만 canonical key로 중복 제거해 세며 URL·도메인·제목으로 유형을 추론하지 않는다.
 
 ### 시장 조사 원시 계약 (V10)
 

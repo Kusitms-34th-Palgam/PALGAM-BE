@@ -108,7 +108,12 @@ public class BlockController {
                                             {"name": "COMMITMENT", "score": 69.00, "reason": "구매 의향 근거 확인", "tone": "NEUTRAL"}
                                           ],
                                           "channels": ["naver_blog"],
-                                          "evidence": [{"title": "사용자 불편 근거", "date": "2026-09-01", "summary": "요약", "url": "https://example.com/evidence"}]
+                                          "sourceCounts": [
+                                            {"displayGroup": "COMMUNITY", "label": "커뮤니티", "count": 1,
+                                             "sourceTypes": [{"sourceType": "BLOG_POST", "count": 1}]}
+                                          ],
+                                          "totalEvidenceCount": 1,
+                                          "evidence": [{"title": "사용자 불편 근거", "date": "2026-09-01", "summary": "요약", "url": "https://example.com/evidence", "sourceType": "BLOG_POST", "displayGroup": "COMMUNITY"}]
                                         },
                                         "market": {
                                           "score": 77.50,

@@ -1,6 +1,7 @@
 package com.palgam.api.block.dto;
 
 import com.palgam.domain.analysis.BlockDetailStatus;
+import com.palgam.domain.analysis.CustomerEvidenceSourceType;
 import com.palgam.domain.analysis.MarketCitationMetric;
 import com.palgam.domain.analysis.MarketResearchStatus;
 import com.palgam.domain.analysis.MarketScopeType;
@@ -32,6 +33,8 @@ public record BlockDetailResponse(
             BigDecimal score,
             List<Axis> axes,
             List<String> channels,
+            List<SourceCount> sourceCounts,
+            long totalEvidenceCount,
             List<Evidence> evidence
     ) {
     }
@@ -39,7 +42,25 @@ public record BlockDetailResponse(
     public record Axis(String name, BigDecimal score, String reason, String tone) {
     }
 
-    public record Evidence(String title, LocalDate date, String summary, String url) {
+    public record SourceCount(
+            CustomerEvidenceDisplayGroup displayGroup,
+            String label,
+            long count,
+            List<SourceTypeCount> sourceTypes
+    ) {
+    }
+
+    public record SourceTypeCount(CustomerEvidenceSourceType sourceType, long count) {
+    }
+
+    public record Evidence(
+            String title,
+            LocalDate date,
+            String summary,
+            String url,
+            CustomerEvidenceSourceType sourceType,
+            CustomerEvidenceDisplayGroup displayGroup
+    ) {
     }
 
     public record Market(

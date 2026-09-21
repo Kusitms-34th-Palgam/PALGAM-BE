@@ -205,6 +205,11 @@ erDiagram
         varchar title
         date evidence_date
         text url
+        varchar source_type
+        varchar source_role
+        varchar channel
+        varchar canonical_key
+        varchar duplicate_of_canonical_key
     }
     BLOCK_MARKET_SERIES {
         bigint id PK
