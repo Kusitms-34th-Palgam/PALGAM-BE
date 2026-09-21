@@ -108,7 +108,12 @@ public class BlockController {
                                             {"name": "COMMITMENT", "score": 69.00, "reason": "구매 의향 근거 확인", "tone": "NEUTRAL"}
                                           ],
                                           "channels": ["naver_blog"],
-                                          "evidence": [{"title": "사용자 불편 근거", "date": "2026-09-01", "summary": "요약", "url": "https://example.com/evidence"}]
+                                          "sourceCounts": [
+                                            {"displayGroup": "COMMUNITY", "label": "커뮤니티", "count": 1,
+                                             "sourceTypes": [{"sourceType": "BLOG_POST", "count": 1}]}
+                                          ],
+                                          "totalEvidenceCount": 1,
+                                          "evidence": [{"title": "사용자 불편 근거", "date": "2026-09-01", "summary": "요약", "url": "https://example.com/evidence", "sourceType": "BLOG_POST", "displayGroup": "COMMUNITY"}]
                                         },
                                         "market": {
                                           "score": 77.50,
@@ -137,6 +142,7 @@ public class BlockController {
                                         },
                                         "lgOpportunity": {
                                           "score": 64.50,
+                                          "gapStatus": "CONFIRMED",
                                           "judgment": "시장 진입 검토",
                                           "technologyFit": 80.00,
                                           "customerChannelFit": 70.00,
@@ -145,9 +151,9 @@ public class BlockController {
                                           "customerTask": "신발 관리",
                                           "productGap": "전용 제품 없음",
                                           "competitorActivity": "경쟁 제품 출시 증가",
-                                          "relatedProducts": ["스타일러"],
-                                          "relatedTechnologies": ["히트펌프"],
-                                          "internalChecks": {"competitorComparison": "COMPLETE"}
+                                          "relatedProducts": [{"name": "스타일러", "status": "COMPLETE", "url": "https://example.com/lg-product"}],
+                                          "relatedTechnologies": [{"name": "히트펌프", "status": "COMPLETE", "url": "https://example.com/lg-technology"}],
+                                          "internalChecks": [{"type": "competitorComparison", "status": "COMPLETE", "note": "LG 및 경쟁사 4곳 확인"}]
                                         }
                                       }
                                     }

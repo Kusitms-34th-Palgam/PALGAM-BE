@@ -1,15 +1,21 @@
 package com.palgam.application.block;
 
 import com.palgam.api.block.dto.BlockDetailResponse;
+import com.palgam.api.block.dto.CustomerEvidenceDisplayGroup;
 import com.palgam.api.block.dto.GrowthRateChangeUnavailableReason;
 import com.palgam.api.block.dto.GrowthTrend;
 import com.palgam.domain.analysis.BlockCustomerEvidenceAxisRepository;
+import com.palgam.domain.analysis.BlockCustomerEvidence;
 import com.palgam.domain.analysis.BlockCustomerEvidenceRepository;
 import com.palgam.domain.analysis.BlockDetailSnapshot;
 import com.palgam.domain.analysis.BlockDetailSnapshotRepository;
 import com.palgam.domain.analysis.BlockDetailStatus;
+import com.palgam.domain.analysis.BlockLgOpportunityInternalCheckRepository;
+import com.palgam.domain.analysis.BlockLgOpportunityObservationRepository;
 import com.palgam.domain.analysis.BlockMarketCitationRepository;
 import com.palgam.domain.analysis.BlockMarketSeriesRepository;
+import com.palgam.domain.analysis.CustomerEvidenceSourceRole;
+import com.palgam.domain.analysis.CustomerEvidenceSourceType;
 import com.palgam.domain.analysis.MarketScopeType;
 import com.palgam.domain.collection.Block;
 import com.palgam.domain.collection.BlockRepository;
@@ -19,6 +25,9 @@ import com.palgam.global.error.ErrorCode;
 import java.time.Instant;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.util.Comparator;
+import java.util.EnumMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import org.springframework.stereotype.Service;
@@ -35,6 +44,8 @@ public class BlockDetailQueryService {
     private final BlockCustomerEvidenceRepository evidenceRepository;
     private final BlockMarketSeriesRepository seriesRepository;
     private final BlockMarketCitationRepository citationRepository;
+    private final BlockLgOpportunityObservationRepository opportunityObservationRepository;
+    private final BlockLgOpportunityInternalCheckRepository opportunityInternalCheckRepository;
     private final RecentBlockViewRepository recentBlockViewRepository;
 
     public BlockDetailQueryService(
@@ -44,6 +55,8 @@ public class BlockDetailQueryService {
             BlockCustomerEvidenceRepository evidenceRepository,
             BlockMarketSeriesRepository seriesRepository,
             BlockMarketCitationRepository citationRepository,
+            BlockLgOpportunityObservationRepository opportunityObservationRepository,
+            BlockLgOpportunityInternalCheckRepository opportunityInternalCheckRepository,
             RecentBlockViewRepository recentBlockViewRepository
     ) {
         this.blockRepository = blockRepository;
@@ -52,6 +65,8 @@ public class BlockDetailQueryService {
         this.evidenceRepository = evidenceRepository;
         this.seriesRepository = seriesRepository;
         this.citationRepository = citationRepository;
+        this.opportunityObservationRepository = opportunityObservationRepository;
+        this.opportunityInternalCheckRepository = opportunityInternalCheckRepository;
         this.recentBlockViewRepository = recentBlockViewRepository;
     }
 
@@ -79,10 +94,16 @@ public class BlockDetailQueryService {
                 .map(axis -> new BlockDetailResponse.Axis(
                         axis.getName(), axis.getScore(), axis.getReason(), axis.getTone()))
                 .toList();
-        List<BlockDetailResponse.Evidence> evidence = evidenceRepository
-                .findBySnapshotIdOrderByDisplayOrder(snapshot.getId()).stream()
+        List<BlockCustomerEvidence> evidenceRows = evidenceRepository
+                .findBySnapshotIdOrderByDisplayOrder(snapshot.getId());
+        List<BlockDetailResponse.Evidence> evidence = evidenceRows.stream()
                 .map(item -> new BlockDetailResponse.Evidence(
-                        item.getTitle(), item.getDate(), item.getSummary(), item.getUrl()))
+                        item.getTitle(),
+                        item.getDate(),
+                        item.getSummary(),
+                        item.getUrl(),
+                        item.getSourceType(),
+                        displayGroup(item.getSourceType())))
                 .toList();
         List<BlockDetailResponse.SeriesPoint> series = seriesRepository
                 .findBySnapshotIdOrderByDisplayOrder(snapshot.getId()).stream()
@@ -106,7 +127,7 @@ public class BlockDetailQueryService {
                 JsonNodes.toStringList(block.getKeywords()),
                 new BlockDetailResponse.Overall(
                         snapshot.getOverallScore(), snapshot.getStatus(), overallSummary(snapshot)),
-                toCustomerEvidence(snapshot, axes, evidence),
+                toCustomerEvidence(snapshot, axes, evidenceRows, evidence),
                 toMarket(snapshot, series, citations),
                 toLgOpportunity(snapshot));
     }
@@ -120,6 +141,7 @@ public class BlockDetailQueryService {
     private BlockDetailResponse.CustomerEvidence toCustomerEvidence(
             BlockDetailSnapshot snapshot,
             List<BlockDetailResponse.Axis> axes,
+            List<BlockCustomerEvidence> evidenceRows,
             List<BlockDetailResponse.Evidence> evidence
     ) {
         List<String> channels = JsonNodes.toStringList(snapshot.getChannels());
@@ -129,8 +151,51 @@ public class BlockDetailQueryService {
                 && evidence.isEmpty()) {
             return null;
         }
+        List<BlockDetailResponse.SourceCount> sourceCounts = sourceCounts(evidenceRows);
+        long totalEvidenceCount = sourceCounts.stream().mapToLong(BlockDetailResponse.SourceCount::count).sum();
         return new BlockDetailResponse.CustomerEvidence(
-                snapshot.getCustomerEvidenceScore(), axes, channels, evidence);
+                snapshot.getCustomerEvidenceScore(), axes, channels, sourceCounts, totalEvidenceCount, evidence);
+    }
+
+    private List<BlockDetailResponse.SourceCount> sourceCounts(List<BlockCustomerEvidence> evidenceRows) {
+        Map<String, BlockCustomerEvidence> independentEvidence = new LinkedHashMap<>();
+        evidenceRows.stream()
+                .filter(item -> item.getSourceRole() == CustomerEvidenceSourceRole.THIRD_PARTY)
+                .filter(item -> item.getCanonicalKey() != null)
+                .forEach(item -> independentEvidence.putIfAbsent(item.getCanonicalKey(), item));
+
+        Map<CustomerEvidenceDisplayGroup, Map<CustomerEvidenceSourceType, Long>> counts =
+                new EnumMap<>(CustomerEvidenceDisplayGroup.class);
+        for (BlockCustomerEvidence item : independentEvidence.values()) {
+            CustomerEvidenceDisplayGroup group = displayGroup(item.getSourceType());
+            counts.computeIfAbsent(group, ignored -> new EnumMap<>(CustomerEvidenceSourceType.class))
+                    .merge(item.getSourceType(), 1L, Long::sum);
+        }
+
+        return List.of(CustomerEvidenceDisplayGroup.values()).stream()
+                .map(group -> {
+                    Map<CustomerEvidenceSourceType, Long> typeCounts = counts.getOrDefault(group, Map.of());
+                    List<BlockDetailResponse.SourceTypeCount> sourceTypes = typeCounts.entrySet().stream()
+                            .sorted(Map.Entry.comparingByKey(Comparator.comparingInt(Enum::ordinal)))
+                            .map(entry -> new BlockDetailResponse.SourceTypeCount(entry.getKey(), entry.getValue()))
+                            .toList();
+                    long count = sourceTypes.stream().mapToLong(BlockDetailResponse.SourceTypeCount::count).sum();
+                    return new BlockDetailResponse.SourceCount(group, group.label(), count, sourceTypes);
+                })
+                .toList();
+    }
+
+    private CustomerEvidenceDisplayGroup displayGroup(CustomerEvidenceSourceType sourceType) {
+        if (sourceType == null) {
+            return null;
+        }
+        return switch (sourceType) {
+            case COMMUNITY_POST, QA_POST, BLOG_POST -> CustomerEvidenceDisplayGroup.COMMUNITY;
+            case BLOG_REVIEW, MARKETPLACE_REVIEW, VIDEO_REVIEW -> CustomerEvidenceDisplayGroup.USER_REVIEW;
+            case NEWS_ARTICLE, OFFICIAL_PRODUCT -> CustomerEvidenceDisplayGroup.PRODUCT_ARTICLE;
+            case RESEARCH_PAPER, CODE_REPOSITORY, PATENT -> CustomerEvidenceDisplayGroup.TECHNICAL;
+            case MARKET_REPORT -> CustomerEvidenceDisplayGroup.MARKET;
+        };
     }
 
     private BlockDetailResponse.Market toMarket(
@@ -265,8 +330,23 @@ public class BlockDetailQueryService {
     }
 
     private BlockDetailResponse.LgOpportunity toLgOpportunity(BlockDetailSnapshot snapshot) {
-        List<String> relatedProducts = JsonNodes.toStringList(snapshot.getRelatedProducts());
-        List<String> relatedTechnologies = JsonNodes.toStringList(snapshot.getRelatedTechnologies());
+        var observations = opportunityObservationRepository
+                .findBySnapshotIdOrderBySubjectKindAscNameAscIdAsc(snapshot.getId());
+        List<BlockDetailResponse.RelatedItem> relatedProducts = observations.stream()
+                .filter(item -> item.getSubjectKind().equals("PRODUCT"))
+                .map(item -> new BlockDetailResponse.RelatedItem(
+                        item.getName(), item.getObservationStatus(), item.getUrl()))
+                .toList();
+        List<BlockDetailResponse.RelatedItem> relatedTechnologies = observations.stream()
+                .filter(item -> item.getSubjectKind().equals("TECHNOLOGY"))
+                .map(item -> new BlockDetailResponse.RelatedItem(
+                        item.getName(), item.getObservationStatus(), item.getUrl()))
+                .toList();
+        List<BlockDetailResponse.InternalCheck> internalChecks = opportunityInternalCheckRepository
+                .findBySnapshotIdOrderByCheckTypeAsc(snapshot.getId()).stream()
+                .map(item -> new BlockDetailResponse.InternalCheck(
+                        item.getCheckType(), item.getCheckStatus(), item.getNote()))
+                .toList();
         if (snapshot.getStatus() != BlockDetailStatus.NOT_COMPARABLE
                 && snapshot.getJudgment() == null
                 && snapshot.getLgOpportunityScore() == null
@@ -278,11 +358,13 @@ public class BlockDetailQueryService {
                 && snapshot.getProductGap() == null
                 && snapshot.getCompetitorActivity() == null
                 && relatedProducts.isEmpty()
-                && relatedTechnologies.isEmpty()) {
+                && relatedTechnologies.isEmpty()
+                && internalChecks.isEmpty()) {
             return null;
         }
         return new BlockDetailResponse.LgOpportunity(
                 snapshot.getLgOpportunityScore(),
+                snapshot.getGapStatus(),
                 snapshot.getJudgment(),
                 snapshot.getTechnologyFitScore(),
                 snapshot.getCustomerChannelFitScore(),
@@ -293,6 +375,6 @@ public class BlockDetailQueryService {
                 snapshot.getCompetitorActivity(),
                 relatedProducts,
                 relatedTechnologies,
-                JsonNodes.toPlainValue(snapshot.getInternalChecks()));
+                internalChecks);
     }
 }

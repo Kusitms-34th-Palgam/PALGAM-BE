@@ -2,6 +2,8 @@ package com.palgam.domain.analysis;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
 import jakarta.persistence.FetchType;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
@@ -42,4 +44,21 @@ public class BlockCustomerEvidence {
 
     @Column(columnDefinition = "text", nullable = false)
     private String url;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "source_type", length = 30)
+    private CustomerEvidenceSourceType sourceType;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "source_role", length = 20)
+    private CustomerEvidenceSourceRole sourceRole;
+
+    @Column(length = 100)
+    private String channel;
+
+    @Column(name = "canonical_key", length = 500)
+    private String canonicalKey;
+
+    @Column(name = "duplicate_of_canonical_key", length = 500)
+    private String duplicateOfCanonicalKey;
 }

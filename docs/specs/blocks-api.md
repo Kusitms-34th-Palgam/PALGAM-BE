@@ -243,11 +243,47 @@
 | 필드 | 타입 | 설명 |
 |---|---|---|
 | `overall` | `object` | `score`, `status`, `summary` |
-| `customerEvidence` | `object \| null` | `score`, 5개 `axes(name/score/reason/tone)`, `channels`, `evidence(title/date/summary/url)` |
+| `customerEvidence` | `object \| null` | `score`, 5개 `axes`, `channels`, `sourceCounts`, `totalEvidenceCount`, 분류가 포함된 `evidence` |
 | `market` | `object \| null` | 시장 원시 조사, 범위 판정, 성장 추이 및 출처. 상세 스냅샷이 있지만 시장 조사가 없으면 `null` |
-| `lgOpportunity` | `object \| null` | `score`, `judgment`, 3개 fit, 사업·고객 과업·제품 공백·경쟁 활동, 관련 제품·기술, 내부 점검 결과 |
+| `lgOpportunity` | `object \| null` | `score`, `gapStatus`, `judgment`, 3개 fit, 사업·고객 과업·제품 공백·경쟁 활동, 관련 제품·기술, 내부 점검 결과 |
+
+### LG 기회도 provenance API 계약 (V11)
+
+V11 신규 스냅샷의 `lgOpportunity.gapStatus`는 `UNKNOWN`/`PROVISIONAL_GAP`/`CONFIRMED`다.
+`UNKNOWN`은 `competitionGapScore`와 `score`가 모두 `null`, `PROVISIONAL_GAP`은 둘 다 100,
+`CONFIRMED`는 competitionGapScore=0 및 score=0/25/50/75/100이다. Spring은 이 상태나 점수를 계산하지
+않는다. V9/V10 legacy 행은 `gapStatus: null`이고 V11 정규화 자식이 없으므로 아래 세 배열이 빈 배열이다.
+
+- `relatedProducts`, `relatedTechnologies`: 정렬된 `{name, status, url}` 배열이다. 관측의
+  `PRODUCT`/`TECHNOLOGY` 종류와 저장된 `CONFIRMED`/`UNKNOWN` 상태·URL을 그대로 반환한다.
+- `internalChecks`: `{type, status, note}` 배열이다. JSON 객체를 추정하거나 legacy JSONB를 변환하지 않는다.
+- V11 상세 provenance(회사, capability taxonomy, quote, retrieval time, document hash, review version)는
+  적재 감사용 DB 계약이며 이 응답에 노출하지 않는다.
 
 상태는 `PENDING`, `PARTIAL`, `READY`, `NOT_COMPARABLE`이다. 이 상세 점수 상태와 시장 조사 수집 상태는 다른 개념이다. 신규 상세가 없는 Block은 200으로 `overall.score=null`, `overall.status=PENDING`, 나머지 세 섹션은 `null`을 반환한다. 존재하지 않는 Block만 404 `BLOCK_001`이다.
+
+### 고객 근거 출처 집계 계약 (V11)
+
+AI는 고객 근거마다 `sourceType`, `sourceRole`, `channel`, `canonicalKey`와 선택적인
+`duplicateOfCanonicalKey`를 저장한다. Spring은 URL·도메인·제목으로 이 값을 추론하지 않는다.
+`displayGroup`은 저장하지 않고 다음 고정 매핑으로 응답한다.
+
+| displayGroup | label | sourceType |
+|---|---|---|
+| `COMMUNITY` | 커뮤니티 | `COMMUNITY_POST`, `QA_POST`, `BLOG_POST` |
+| `USER_REVIEW` | 사용 후기 | `BLOG_REVIEW`, `MARKETPLACE_REVIEW`, `VIDEO_REVIEW` |
+| `PRODUCT_ARTICLE` | 제품 기사 | `NEWS_ARTICLE`, `OFFICIAL_PRODUCT` |
+| `TECHNICAL` | 기술 근거 | `RESEARCH_PAPER`, `CODE_REPOSITORY`, `PATENT` |
+| `MARKET` | 시장 자료 | `MARKET_REPORT` |
+
+`sourceCounts`는 위 순서의 5개 그룹을 항상 모두 반환한다. 각 그룹의 `sourceTypes`는 실제 집계된
+세부 유형만 enum 선언 순서로 반환한다. `sourceRole=THIRD_PARTY`인 문서만 세며 같은
+`canonicalKey`는 원문 행을 삭제하지 않고 한 번만 센다. `totalEvidenceCount`는 5개 그룹 `count`의 합이다.
+같은 스냅샷과 `canonicalKey`에 서로 다른 `sourceType`을 저장하면 적재 assertion이 실패한다.
+
+V9/V10 legacy 근거는 신규 분류 컬럼을 `null`로 유지한다. 이 경우 `evidence[].sourceType`과
+`displayGroup`은 `null`, `sourceCounts`는 5개 그룹 모두 `count: 0`, `totalEvidenceCount`는 0이다.
+`channels`는 기존 수집 채널 목록으로 계속 반환하며 출처 집계로 대체하지 않는다.
 
 ### 시장성 API 계약
 

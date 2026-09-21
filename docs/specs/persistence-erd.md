@@ -320,16 +320,83 @@ Python은 고정된 `MegaTrend.code` 목록을 AI 입력에 포함하고, 최대
 상세 응답의 `businessType`은 신규 스냅샷 컬럼이 아니라 기존 `block.business_division`을 그대로 읽는다. 따라서 리빙솔루션 코드는 기존과 동일한 `LIVING_SOLUTION`이며 `LIVING` 같은 별도 축약값을 만들지 않는다. 또한 신규 상세 Overall은 `competitive_positioning_coordinate.market_activity_x/lg_deficit_y` 또는 `positioning_map_block.relative_x/relative_y`를 변경하거나 대체하지 않는다. 포지셔닝맵은 기존 좌표 스냅샷 계약을 계속 사용한다.
 
 - `block_customer_evidence_axis`: 스냅샷별 고객 근거 5축과 표시 순서를 정규화한다.
-- `block_customer_evidence`: 제목·날짜·요약·원본 URL을 보존한다. URL digest는 중복 인덱스에만 쓴다.
+- `block_customer_evidence`: 제목·날짜·요약·원본 URL과 AI가 판정한 출처 유형·역할·채널·canonical 중복 키를 보존한다. URL digest는 중복 인덱스에만 쓴다.
 - `block_market_series`: 연도·값·단위와 표시 순서를 정규화한다.
 - `block_market_citation`: 시장 범위 매핑·이전/현재 규모·각 성장률 중 어떤 원시 관측을 뒷받침하는지(`cited_for`)와 출처 URL·인용문을 정규화한다. 단일 `market_source_*`는 V9 호환 읽기 필드로 남기고, 신규 적재는 복수 인용을 이 테이블에 보존한다.
 - `channels`, `related_products`, `related_technologies`는 문자열 배열 JSONB, `internal_checks`는 객체 JSONB다. 개별 요소를 조회하지 않고 파이프라인 원형과 순서를 보존해야 하는 값만 JSONB로 둔다.
+
+V11 `block_customer_evidence`는 legacy nullable 컬럼 `source_type`, `source_role`, `channel`,
+`canonical_key`, `duplicate_of_canonical_key`를 추가한다. 신규 분류 행은 앞의 네 값이 모두 필수다.
+`source_type`은 `COMMUNITY_POST`, `QA_POST`, `BLOG_POST`, `BLOG_REVIEW`, `MARKETPLACE_REVIEW`,
+`VIDEO_REVIEW`, `NEWS_ARTICLE`, `OFFICIAL_PRODUCT`, `RESEARCH_PAPER`, `CODE_REPOSITORY`, `PATENT`,
+`MARKET_REPORT` 중 하나고, `source_role`은 `DISCOVERY`, `INTERESTED`, `THIRD_PARTY` 중 하나다.
+`display_group`과 집계값은 저장하지 않는다. V9/V10 행은 이 값을 추정 backfill하지 않는다.
 
 Python은 이 테이블들을 `(block_id, version)` 기준으로 멱등 적재하고 `formula_version`, `dataset_version`, `analyzed_at`을 남긴다. Spring은 AI 원시 결과·점수의 재계산·결측 보정·AI 호출을 하지 않는다. 단, API 표시 계약인 `scopeLabel`, `growthRateChangePp`, `growthTrend`, `growthTrendLabel`은 저장된 원시값을 BE가 결정한다. 스키마와 제약은 PALGAM-BE Flyway가 단일 소유한다.
 
 상태는 `PENDING/PARTIAL/READY/NOT_COMPARABLE`이다. 모든 점수의 `NULL`은 모름이고 실제 `0`과 다르다. `READY`는 E5/M/F/경쟁공백/O/Overall을 모두 가져야 한다. `NOT_COMPARABLE`은 경쟁공백/O/Overall이 `NULL`이고 사유가 필수다. `historical_cagr`가 `NULL`이면 사유가 필수다.
 
 `PENDING`은 E5/M/F/경쟁공백/O/Overall을 모두 `NULL`로 둔다. `PARTIAL`은 일부 측정값을 보존할 수 있지만 Overall은 `NULL`이다. M은 시장 상대점수 3개가 모두 있을 때만, F는 fit 원점수 3개가 모두 있을 때만, O는 F와 경쟁공백이 모두 있을 때만, Overall은 E5/M/O가 모두 있을 때만 값을 가질 수 있도록 Flyway CHECK로 결측 대치를 차단한다.
+
+### LG 기회 provenance·불변 적재 계약 (V11)
+
+V11 Flyway는 `block_detail_snapshot.input_bundle_sha256 CHAR(64)`와
+`canonical_content_sha256 CHAR(64)`를 함께 추가한다. 둘은 legacy V9/V10에는 모두 NULL이고
+backfill하지 않는다. 새 V11 부모는 둘 다 소문자 SHA-256이며
+`uq_block_detail_snapshot_block_input_bundle (block_id, input_bundle_sha256)`가 canonical input
+identity를 하나의 역사적 부모와 version에만 연결한다. 새 identity는 기존 최대 version보다 큰 version으로
+append한다. 기존 V11 부모와 자식은 UPDATE하지 않는다.
+
+AI 생성 SQL은 INSERT 전에 다음 DB 소유 함수를 같은 transaction에서 호출한다.
+
+```sql
+SELECT verify_block_detail_snapshot_input_bundle(
+  :block_id, :input_bundle_sha256, :canonical_content_sha256
+);
+```
+
+반환한 id가 있으면 동일 content hash의 exact replay라서 어떤 INSERT도 하지 않는다. NULL이면 새 identity다.
+같은 `(block_id, input_bundle_sha256)`와 다른 canonical content hash는 함수가 mutation 전에 예외를 낸다.
+함수는 block별 advisory transaction lock으로 identity/version 배정을 직렬화한다.
+
+`gap_status`는 NULL(legacy) 또는 `UNKNOWN`/`PROVISIONAL_GAP`/`CONFIRMED`다. row-local CHECK truth table은
+다음과 같다.
+
+| gap_status | competition_gap_score | lg_opportunity_score |
+|---|---|---|
+| NULL (legacy) | 기존 V9 규칙 | 기존 V9 규칙 |
+| `UNKNOWN` | NULL | NULL |
+| `PROVISIONAL_GAP` | 100 | 100 |
+| `CONFIRMED` | 0 | 0/25/50/75/100 |
+
+`block_lg_opportunity_observation`은 `observation_id`(AI가 결정한 문자열)를 포함하고
+`UNIQUE(snapshot_id, observation_id)`를 갖는다. 컬럼은 `capability_taxonomy`, `company`,
+`subject_kind`(`PRODUCT`/`TECHNOLOGY`), `name`, `observation_status`(`CONFIRMED`/`UNKNOWN`),
+nullable `capability_match`, `url`, `retrieved_at`, nullable `document_sha256`, `review_version`, nullable `quote`,
+`source_role`(`LG`/`COMPETITOR`), `competitor_slot`이다. `CONFIRMED`는 boolean capability match,
+소문자 SHA-256, 비어 있지 않은 quote가 필수이며, `UNKNOWN`은 capability_match가 NULL이고 hash/quote는
+NULL일 수 있다. URL·retrieved_at·source role은 두 상태 모두 보존한다. retrieval time은 속성이므로 같은 문서
+hash도 나중 retrieval이면 별도 observation으로 보존할 수 있다.
+경쟁사 slot은 1~4이고 snapshot별 중복될 수 없다.
+
+`block_lg_opportunity_internal_check`은 `(snapshot_id, check_type)` 유일한 정규화된
+`check_type/check_status/note`다. API는 observation의 PRODUCT/TECHNOLOGY를 각각
+`{name,status,url}` 배열로, checks를 `{type,status,note}` 배열로 반환한다. legacy JSONB
+`related_products`/`related_technologies`/`internal_checks`를 변환하거나 추정하지 않는다.
+
+`PROVISIONAL_GAP`과 `CONFIRMED`의 child coverage는 row-local CHECK가 아닌 아래 transaction assertion이다.
+둘 다 CONFIRMED LG와 fixed competitor slot 1~4의 CONFIRMED 관측이 모두 필요하다. `PROVISIONAL_GAP`은
+LG match=false와 네 경쟁사 match=true를 정확히 요구하며 gap/O=100이다. `CONFIRMED`는 gap=0이고 LG direct
+match=true면 O=0, 아니면 네 경쟁사 true 개수 × 25와 O가 정확히 일치해야 한다.
+
+```sql
+SELECT assert_block_lg_opportunity_provenance_complete();
+```
+
+AI 생성 SQL은 parent 및 모든 V11 자식을 쓴 뒤 COMMIT 직전에 이 함수와
+`assert_block_customer_evidence_classification_complete()`를 호출한다. 후자는 같은
+`(snapshot_id, canonical_key)`에 서로 다른 `source_type`이 저장되면 실패한다. Spring은
+`THIRD_PARTY` 행만 canonical key로 중복 제거해 세며 URL·도메인·제목으로 유형을 추론하지 않는다.
 
 ### 시장 조사 원시 계약 (V10)
 
