@@ -249,7 +249,20 @@
 | `overall` | `object` | `score`, `status`, `summary` |
 | `customerEvidence` | `object \| null` | `score`, 5개 `axes(name/score/reason/tone)`, `channels`, `evidence(title/date/summary/url)` |
 | `market` | `object \| null` | 시장 원시 조사, 범위 판정, 성장 추이 및 출처. 상세 스냅샷이 있지만 시장 조사가 없으면 `null` |
-| `lgOpportunity` | `object \| null` | `score`, `judgment`, 3개 fit, 사업·고객 과업·제품 공백·경쟁 활동, 관련 제품·기술, 내부 점검 결과 |
+| `lgOpportunity` | `object \| null` | `score`, `gapStatus`, `judgment`, 3개 fit, 사업·고객 과업·제품 공백·경쟁 활동, 관련 제품·기술, 내부 점검 결과 |
+
+### LG 기회도 provenance API 계약 (V11)
+
+V11 신규 스냅샷의 `lgOpportunity.gapStatus`는 `UNKNOWN`/`PROVISIONAL_GAP`/`CONFIRMED`다.
+`UNKNOWN`은 `competitionGapScore`와 `score`가 모두 `null`이다. `PROVISIONAL_GAP`은 경쟁공백은
+저장했지만 `score`는 `null`이고, `CONFIRMED`는 둘 다 저장한다. Spring은 이 상태나 점수를 계산하지
+않는다. V9/V10 legacy 행은 `gapStatus: null`이고 V11 정규화 자식이 없으므로 아래 세 배열이 빈 배열이다.
+
+- `relatedProducts`, `relatedTechnologies`: 정렬된 `{name, status, url}` 배열이다. 관측의
+  `PRODUCT`/`TECHNOLOGY` 종류와 저장된 원문 상태·URL을 그대로 반환한다.
+- `internalChecks`: `{type, status, note}` 배열이다. JSON 객체를 추정하거나 legacy JSONB를 변환하지 않는다.
+- V11 상세 provenance(회사, capability taxonomy, quote, retrieval time, document hash, review version)는
+  적재 감사용 DB 계약이며 이 응답에 노출하지 않는다.
 
 상태는 `PENDING`, `PARTIAL`, `READY`, `NOT_COMPARABLE`이다. 이 상세 점수 상태와 시장 조사 수집 상태는 다른 개념이다. 신규 상세가 없는 Block은 200으로 `overall.score=null`, `overall.status=PENDING`, 나머지 세 섹션은 `null`을 반환한다. 존재하지 않는 Block만 404 `BLOCK_001`이다.
 

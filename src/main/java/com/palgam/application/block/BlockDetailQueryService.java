@@ -8,6 +8,8 @@ import com.palgam.domain.analysis.BlockCustomerEvidenceRepository;
 import com.palgam.domain.analysis.BlockDetailSnapshot;
 import com.palgam.domain.analysis.BlockDetailSnapshotRepository;
 import com.palgam.domain.analysis.BlockDetailStatus;
+import com.palgam.domain.analysis.BlockLgOpportunityInternalCheckRepository;
+import com.palgam.domain.analysis.BlockLgOpportunityObservationRepository;
 import com.palgam.domain.analysis.BlockMarketCitationRepository;
 import com.palgam.domain.analysis.BlockMarketSeriesRepository;
 import com.palgam.domain.analysis.MarketScopeType;
@@ -35,6 +37,8 @@ public class BlockDetailQueryService {
     private final BlockCustomerEvidenceRepository evidenceRepository;
     private final BlockMarketSeriesRepository seriesRepository;
     private final BlockMarketCitationRepository citationRepository;
+    private final BlockLgOpportunityObservationRepository opportunityObservationRepository;
+    private final BlockLgOpportunityInternalCheckRepository opportunityInternalCheckRepository;
     private final RecentBlockViewRepository recentBlockViewRepository;
 
     public BlockDetailQueryService(
@@ -44,6 +48,8 @@ public class BlockDetailQueryService {
             BlockCustomerEvidenceRepository evidenceRepository,
             BlockMarketSeriesRepository seriesRepository,
             BlockMarketCitationRepository citationRepository,
+            BlockLgOpportunityObservationRepository opportunityObservationRepository,
+            BlockLgOpportunityInternalCheckRepository opportunityInternalCheckRepository,
             RecentBlockViewRepository recentBlockViewRepository
     ) {
         this.blockRepository = blockRepository;
@@ -52,6 +58,8 @@ public class BlockDetailQueryService {
         this.evidenceRepository = evidenceRepository;
         this.seriesRepository = seriesRepository;
         this.citationRepository = citationRepository;
+        this.opportunityObservationRepository = opportunityObservationRepository;
+        this.opportunityInternalCheckRepository = opportunityInternalCheckRepository;
         this.recentBlockViewRepository = recentBlockViewRepository;
     }
 
@@ -265,8 +273,23 @@ public class BlockDetailQueryService {
     }
 
     private BlockDetailResponse.LgOpportunity toLgOpportunity(BlockDetailSnapshot snapshot) {
-        List<String> relatedProducts = JsonNodes.toStringList(snapshot.getRelatedProducts());
-        List<String> relatedTechnologies = JsonNodes.toStringList(snapshot.getRelatedTechnologies());
+        var observations = opportunityObservationRepository
+                .findBySnapshotIdOrderBySubjectKindAscNameAscIdAsc(snapshot.getId());
+        List<BlockDetailResponse.RelatedItem> relatedProducts = observations.stream()
+                .filter(item -> item.getSubjectKind().equals("PRODUCT"))
+                .map(item -> new BlockDetailResponse.RelatedItem(
+                        item.getName(), item.getObservationStatus(), item.getUrl()))
+                .toList();
+        List<BlockDetailResponse.RelatedItem> relatedTechnologies = observations.stream()
+                .filter(item -> item.getSubjectKind().equals("TECHNOLOGY"))
+                .map(item -> new BlockDetailResponse.RelatedItem(
+                        item.getName(), item.getObservationStatus(), item.getUrl()))
+                .toList();
+        List<BlockDetailResponse.InternalCheck> internalChecks = opportunityInternalCheckRepository
+                .findBySnapshotIdOrderByCheckTypeAsc(snapshot.getId()).stream()
+                .map(item -> new BlockDetailResponse.InternalCheck(
+                        item.getCheckType(), item.getCheckStatus(), item.getNote()))
+                .toList();
         if (snapshot.getStatus() != BlockDetailStatus.NOT_COMPARABLE
                 && snapshot.getJudgment() == null
                 && snapshot.getLgOpportunityScore() == null
@@ -278,11 +301,13 @@ public class BlockDetailQueryService {
                 && snapshot.getProductGap() == null
                 && snapshot.getCompetitorActivity() == null
                 && relatedProducts.isEmpty()
-                && relatedTechnologies.isEmpty()) {
+                && relatedTechnologies.isEmpty()
+                && internalChecks.isEmpty()) {
             return null;
         }
         return new BlockDetailResponse.LgOpportunity(
                 snapshot.getLgOpportunityScore(),
+                snapshot.getGapStatus(),
                 snapshot.getJudgment(),
                 snapshot.getTechnologyFitScore(),
                 snapshot.getCustomerChannelFitScore(),
@@ -293,6 +318,6 @@ public class BlockDetailQueryService {
                 snapshot.getCompetitorActivity(),
                 relatedProducts,
                 relatedTechnologies,
-                JsonNodes.toPlainValue(snapshot.getInternalChecks()));
+                internalChecks);
     }
 }

@@ -80,6 +80,9 @@ public class BlockDetailSnapshot {
     @Column(name = "competition_gap_score", precision = 9, scale = 6)
     private BigDecimal competitionGapScore;
 
+    @Column(name = "gap_status", length = 20)
+    private String gapStatus;
+
     @Column(name = "lg_opportunity_score", precision = 5, scale = 2)
     private BigDecimal lgOpportunityScore;
 

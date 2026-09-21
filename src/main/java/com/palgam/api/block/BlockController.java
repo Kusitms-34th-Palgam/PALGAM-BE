@@ -137,6 +137,7 @@ public class BlockController {
                                         },
                                         "lgOpportunity": {
                                           "score": 64.50,
+                                          "gapStatus": "CONFIRMED",
                                           "judgment": "시장 진입 검토",
                                           "technologyFit": 80.00,
                                           "customerChannelFit": 70.00,
@@ -145,9 +146,9 @@ public class BlockController {
                                           "customerTask": "신발 관리",
                                           "productGap": "전용 제품 없음",
                                           "competitorActivity": "경쟁 제품 출시 증가",
-                                          "relatedProducts": ["스타일러"],
-                                          "relatedTechnologies": ["히트펌프"],
-                                          "internalChecks": {"competitorComparison": "COMPLETE"}
+                                          "relatedProducts": [{"name": "스타일러", "status": "COMPLETE", "url": "https://example.com/lg-product"}],
+                                          "relatedTechnologies": [{"name": "히트펌프", "status": "COMPLETE", "url": "https://example.com/lg-technology"}],
+                                          "internalChecks": [{"type": "competitorComparison", "status": "COMPLETE", "note": "LG 및 경쟁사 4곳 확인"}]
                                         }
                                       }
                                     }

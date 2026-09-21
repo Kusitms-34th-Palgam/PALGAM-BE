@@ -102,6 +102,7 @@ public record BlockDetailResponse(
 
     public record LgOpportunity(
             BigDecimal score,
+            String gapStatus,
             String judgment,
             BigDecimal technologyFit,
             BigDecimal customerChannelFit,
@@ -110,9 +111,15 @@ public record BlockDetailResponse(
             String customerTask,
             String productGap,
             String competitorActivity,
-            List<String> relatedProducts,
-            List<String> relatedTechnologies,
-            Object internalChecks
+            List<RelatedItem> relatedProducts,
+            List<RelatedItem> relatedTechnologies,
+            List<InternalCheck> internalChecks
     ) {
+    }
+
+    public record RelatedItem(String name, String status, String url) {
+    }
+
+    public record InternalCheck(String type, String status, String note) {
     }
 }
