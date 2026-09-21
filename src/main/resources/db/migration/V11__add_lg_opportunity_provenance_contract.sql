@@ -1,0 +1,156 @@
+-- V11 LG opportunity provenance and immutable load contract.
+-- V9/V10 rows remain legacy: all V11 parent columns are nullable and are never backfilled.
+
+ALTER TABLE block_detail_snapshot
+    ADD COLUMN gap_status VARCHAR(20),
+    ADD COLUMN input_bundle_sha256 CHAR(64),
+    ADD COLUMN canonical_content_sha256 CHAR(64);
+
+ALTER TABLE block_detail_snapshot
+    ADD CONSTRAINT ck_block_detail_snapshot_v11_sha256 CHECK (
+        (input_bundle_sha256 IS NULL AND canonical_content_sha256 IS NULL)
+        OR (
+            input_bundle_sha256 ~ '^[0-9a-f]{64}$'
+            AND canonical_content_sha256 ~ '^[0-9a-f]{64}$'
+        )
+    ),
+    ADD CONSTRAINT ck_block_detail_snapshot_gap_status CHECK (
+        gap_status IS NULL
+        OR gap_status IN ('UNKNOWN', 'PROVISIONAL_GAP', 'CONFIRMED')
+    ),
+    ADD CONSTRAINT ck_block_detail_snapshot_gap_state CHECK (
+        gap_status IS NULL
+        OR (gap_status = 'UNKNOWN' AND competition_gap_score IS NULL AND lg_opportunity_score IS NULL)
+        OR (gap_status = 'PROVISIONAL_GAP' AND competition_gap_score IS NOT NULL AND lg_opportunity_score IS NULL)
+        OR (gap_status = 'CONFIRMED' AND competition_gap_score IS NOT NULL AND lg_opportunity_score IS NOT NULL)
+    );
+
+CREATE UNIQUE INDEX uq_block_detail_snapshot_block_input_bundle
+    ON block_detail_snapshot (block_id, input_bundle_sha256)
+    WHERE input_bundle_sha256 IS NOT NULL;
+
+CREATE TABLE block_lg_opportunity_observation (
+    id BIGINT GENERATED ALWAYS AS IDENTITY,
+    snapshot_id BIGINT NOT NULL,
+    observation_id VARCHAR(200) NOT NULL,
+    capability_taxonomy VARCHAR(200) NOT NULL,
+    company VARCHAR(200) NOT NULL,
+    subject_kind VARCHAR(20) NOT NULL,
+    name VARCHAR(500) NOT NULL,
+    observation_status VARCHAR(20) NOT NULL,
+    capability_match BOOLEAN,
+    url TEXT NOT NULL,
+    retrieved_at TIMESTAMPTZ NOT NULL,
+    document_sha256 VARCHAR(64) NOT NULL,
+    review_version VARCHAR(100) NOT NULL,
+    quote TEXT NOT NULL,
+    source_role VARCHAR(20) NOT NULL,
+    competitor_slot SMALLINT,
+    CONSTRAINT pk_block_lg_opportunity_observation PRIMARY KEY (id),
+    CONSTRAINT fk_block_lg_opportunity_observation_snapshot
+        FOREIGN KEY (snapshot_id) REFERENCES block_detail_snapshot (id),
+    CONSTRAINT uq_block_lg_opportunity_observation_snapshot_observation
+        UNIQUE (snapshot_id, observation_id),
+    CONSTRAINT ck_block_lg_opportunity_observation_kind
+        CHECK (subject_kind IN ('PRODUCT', 'TECHNOLOGY')),
+    CONSTRAINT ck_block_lg_opportunity_observation_status
+        CHECK (observation_status IN ('COMPLETE', 'NOT_FOUND', 'UNAVAILABLE')),
+    CONSTRAINT ck_block_lg_opportunity_observation_match
+        CHECK (
+            (observation_status = 'COMPLETE' AND capability_match IS NOT NULL)
+            OR (observation_status <> 'COMPLETE' AND capability_match IS NULL)
+        ),
+    CONSTRAINT ck_block_lg_opportunity_observation_document_sha256
+        CHECK (document_sha256 ~ '^[0-9a-f]{64}$'),
+    CONSTRAINT ck_block_lg_opportunity_observation_source_role
+        CHECK (
+            (source_role = 'LG' AND competitor_slot IS NULL)
+            OR (source_role = 'COMPETITOR' AND competitor_slot BETWEEN 1 AND 4)
+        )
+);
+CREATE UNIQUE INDEX uq_block_lg_opportunity_observation_competitor_slot
+    ON block_lg_opportunity_observation (snapshot_id, competitor_slot)
+    WHERE source_role = 'COMPETITOR';
+CREATE INDEX idx_block_lg_opportunity_observation_snapshot_kind
+    ON block_lg_opportunity_observation (snapshot_id, subject_kind, name, id);
+
+CREATE TABLE block_lg_opportunity_internal_check (
+    id BIGINT GENERATED ALWAYS AS IDENTITY,
+    snapshot_id BIGINT NOT NULL,
+    check_type VARCHAR(100) NOT NULL,
+    check_status VARCHAR(30) NOT NULL,
+    note TEXT,
+    CONSTRAINT pk_block_lg_opportunity_internal_check PRIMARY KEY (id),
+    CONSTRAINT fk_block_lg_opportunity_internal_check_snapshot
+        FOREIGN KEY (snapshot_id) REFERENCES block_detail_snapshot (id),
+    CONSTRAINT uq_block_lg_opportunity_internal_check_snapshot_type UNIQUE (snapshot_id, check_type)
+);
+CREATE INDEX idx_block_lg_opportunity_internal_check_snapshot
+    ON block_lg_opportunity_internal_check (snapshot_id, check_type);
+
+-- Call before COMMIT after all V11 children have been inserted. PROVISIONAL_GAP and
+-- CONFIRMED require at least one completed LG observation and one completed observation
+-- in each fixed competitor slot. The parent CHECK deliberately remains row-local.
+CREATE FUNCTION assert_block_lg_opportunity_provenance_complete() RETURNS void AS $$
+DECLARE
+    violations INT;
+BEGIN
+    SELECT count(*) INTO violations
+    FROM block_detail_snapshot snapshot
+    WHERE snapshot.gap_status IN ('PROVISIONAL_GAP', 'CONFIRMED')
+      AND (
+          NOT EXISTS (
+              SELECT 1 FROM block_lg_opportunity_observation observation
+              WHERE observation.snapshot_id = snapshot.id
+                AND observation.source_role = 'LG'
+                AND observation.observation_status = 'COMPLETE'
+          )
+          OR (SELECT count(DISTINCT observation.competitor_slot)
+              FROM block_lg_opportunity_observation observation
+              WHERE observation.snapshot_id = snapshot.id
+                AND observation.source_role = 'COMPETITOR'
+                AND observation.observation_status = 'COMPLETE') <> 4
+      );
+    IF violations > 0 THEN
+        RAISE EXCEPTION 'LG 및 경쟁사 4건 근거가 완결되지 않은 V11 기회 스냅샷 %건이 있다', violations;
+    END IF;
+END;
+$$ LANGUAGE plpgsql;
+
+-- Generated SQL calls this function before attempting an INSERT. A returned id is an
+-- exact replay; NULL reserves no row and permits a new append. The advisory lock makes
+-- the identity check/insert sequence serial per block. A collision raises before mutation.
+CREATE FUNCTION verify_block_detail_snapshot_input_bundle(
+    p_block_id BIGINT,
+    p_input_bundle_sha256 CHAR(64),
+    p_canonical_content_sha256 CHAR(64)
+) RETURNS BIGINT AS $$
+DECLARE
+    existing_id BIGINT;
+    existing_content CHAR(64);
+BEGIN
+    PERFORM pg_advisory_xact_lock(p_block_id);
+    SELECT id, canonical_content_sha256 INTO existing_id, existing_content
+    FROM block_detail_snapshot
+    WHERE block_id = p_block_id AND input_bundle_sha256 = p_input_bundle_sha256;
+    IF existing_id IS NULL THEN
+        RETURN NULL;
+    END IF;
+    IF existing_content <> p_canonical_content_sha256 THEN
+        RAISE EXCEPTION 'input_bundle_sha256 identity collision for block %', p_block_id;
+    END IF;
+    RETURN existing_id;
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE FUNCTION reject_block_detail_snapshot_v11_mutation() RETURNS trigger AS $$
+BEGIN
+    IF OLD.input_bundle_sha256 IS NOT NULL THEN
+        RAISE EXCEPTION 'V11 block detail snapshots are immutable';
+    END IF;
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+CREATE TRIGGER trg_block_detail_snapshot_v11_immutable
+    BEFORE UPDATE ON block_detail_snapshot
+    FOR EACH ROW EXECUTE FUNCTION reject_block_detail_snapshot_v11_mutation();
