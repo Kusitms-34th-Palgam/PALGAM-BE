@@ -193,7 +193,7 @@
 
 - **GET** `/api/blocks/{blockId}`
 - 특정 블록의 고객 근거, 시장, LG 기회도 평가를 한 번에 조회한다. 카드 펼침·접힘은 프런트가 처리한다.
-- Python이 저장한 최신 `block_detail_snapshot.version`을 조회하며 Spring은 점수를 재계산하지 않는다.
+- Python이 저장한 최신 `block_detail_snapshot.version`을 조회한다. Spring은 AI 원시값과 점수를 재산출·보정하지 않지만, 시장 UI 계약인 범위/추이 표시 라벨과 `growthRateChangePp`는 원시값으로 결정해 반환한다.
 - 기존 `block_analysis.overall_score`는 목록의 조사 우선순위 점수로 유지한다. 상세의 `overall.score`는 E5/M/O 평균이며 서로 다른 계약이다.
 - 조회에 성공하면 해당 로그인 사용자의 최근 본 시각을 서버 현재 시각으로 저장하거나 갱신한다. 이 부수 효과는 응답 본문을 바꾸지 않는다.
 
@@ -248,10 +248,35 @@
 |---|---|---|
 | `overall` | `object` | `score`, `status`, `summary` |
 | `customerEvidence` | `object \| null` | `score`, 5개 `axes(name/score/reason/tone)`, `channels`, `evidence(title/date/summary/url)` |
-| `market` | `object \| null` | `score`, `name`, `scope`, `currentSize(year/value/unit)`, CAGR/성장률, `series`, `source(name/url)` |
+| `market` | `object \| null` | 시장 원시 조사, 범위 판정, 성장 추이 및 출처. 상세 스냅샷이 있지만 시장 조사가 없으면 `null` |
 | `lgOpportunity` | `object \| null` | `score`, `judgment`, 3개 fit, 사업·고객 과업·제품 공백·경쟁 활동, 관련 제품·기술, 내부 점검 결과 |
 
-상태는 `PENDING`, `PARTIAL`, `READY`, `NOT_COMPARABLE`이다. 신규 상세가 없는 Block은 200으로 `overall.score=null`, `overall.status=PENDING`, 나머지 세 섹션은 `null`을 반환한다. 존재하지 않는 Block만 404 `BLOCK_001`이다.
+상태는 `PENDING`, `PARTIAL`, `READY`, `NOT_COMPARABLE`이다. 이 상세 점수 상태와 시장 조사 수집 상태는 다른 개념이다. 신규 상세가 없는 Block은 200으로 `overall.score=null`, `overall.status=PENDING`, 나머지 세 섹션은 `null`을 반환한다. 존재하지 않는 Block만 404 `BLOCK_001`이다.
+
+### 시장성 API 계약
+
+`market`이 존재할 때 다음 필드는 프런트가 계산하거나 문구를 분기하지 않고 그대로 사용한다.
+
+| 필드 | 타입 | 의미 |
+|---|---|---|
+| `taxonomy` | `string \| null` | AI가 조사한 시장 taxonomy 원문. `failed` 조사에서는 범위를 확인하지 못했으면 `null`이며 임의 taxonomy를 만들지 않는다 |
+| `mappingLevel`, `mappingRationale` | `string \| null` | 시드 제품에서 조사 시장으로 매핑한 수준과 근거. 원시 AI 판정이며, `failed` 조사에서는 확인하지 못했으면 `null`이다 |
+| `scopeType` | `"direct" \| "adjacent" \| "unresolved" \| null` | AI의 시장 범위 판정. 기존 V9 행은 판단을 소급할 수 없어 `null`이다 |
+| `scopeLabel` | `string \| null` | BE 표시 문구: `direct=일치하는 시장`, `adjacent=인접 시장 참고`, `unresolved=시장 범위 확인 중` |
+| `researchStatus` | `"complete" \| "partial" \| "failed" \| null` | AI 조사 수집 완결성. 상세의 `overall.status`와 혼용하지 않는다 |
+| `researchStatusReason` | `string \| null` | `partial`/`failed`인 조사 상태의 원인 |
+| `geography`, `currency`, `baseYear` | `string \| null`, `string \| null`, `number \| null` | 시장 관측의 지역, ISO-4217 통화, 금액 기준 연도 |
+| `previousSize`, `currentSize` | `Size \| null` | 각각 이전/현재 시장 규모의 `year/value/unit`. 값이 없는 것은 0이 아니다 |
+| `historicalCagr` | `number \| null` | 동일 범위의 3년 이상 실적 데이터가 있을 때만 AI가 저장한다. forecast 값이나 0으로 대치하지 않는다 |
+| `historicalCagrNote`, `*MissingReason` | `string \| null` | 원시 관측이 없을 때의 AI 제공 사유. `historicalCagrNote`는 기존 호환 필드다 |
+| `growthRateChangePp` | `number \| null` | **BE 계산값**. `forecastCagr - recentGrowth`이며 단위는 %p |
+| `growthTrend`, `growthTrendLabel` | `string \| null` | **BE 정책값/표시 문구**. 성장률 변화가 없으면 둘 다 `null` |
+| `growthRateChangeUnavailableReason` | `string \| null` | `RECENT_GROWTH_MISSING` / `FORECAST_CAGR_MISSING` / `RECENT_AND_FORECAST_GROWTH_MISSING` |
+| `citations` | `Citation[]` | 시장 범위·규모·성장률별 출처와 인용. `citedFor`, `sourceName`, `sourceUrl`, `citation`, `capturedAt`(AI 수집 시각)을 보존한다 |
+
+`growthRateChangePp`는 `recentGrowth`와 `forecastCagr`가 **모두 실제 값**일 때만 계산한다. 한 값이라도 없으면 `null`이며 `growthRateChangeUnavailableReason`으로 직접 원인을 반환한다. `PARTIAL` 조사라도 두 값이 실제로 있으면 변화율을 계산할 수 있다. 수집 상태를 이유로 숫자를 감추거나 0으로 치환하지 않는다.
+
+`growthTrend`는 시장 점수나 순위 산식이 아니라 UI 해석 전용 정책이다. `growthRateChangePp`가 `>= +5`면 `SHARPLY_ACCELERATING`(급가속), `+1 이상 ~ +5 미만`이면 `ACCELERATING`(가속), `-1 이상 ~ +1 미만`이면 `STEADY`(유지), `-5 초과 ~ -1 미만`이면 `DECELERATING`(둔화), `<= -5`면 `SHARPLY_DECELERATING`(급둔화)다. 경계값과 표시 문구의 소유자는 BE이며, 정책 변경은 이 Spec·BE 테스트·FE 표시를 함께 갱신한다.
 
 ### 산식과 결측
 
@@ -424,6 +449,8 @@ PALGAM-AI 파이프라인과 아래를 확정했다. 변경하려면 양쪽 합�
 - [ ] `GET /api/blocks/counts`가 5개 유형을 모두 반환하고, 0건 유형도 생략하지 않으며, `counts`의 합이 `totalCount`와 같다.
 - [ ] `relationType`이 `null`인 블록이 `UNCLASSIFIED`로만 집계된다.
 - [ ] `GET /api/blocks/{blockId}`가 최신 고객 근거·시장·LG 기회도를 한 번에 반환한다.
+- [ ] 시장 조사 범위(`direct`/`adjacent`/`unresolved`)와 조사 상태(`complete`/`partial`/`failed`)가 상세 점수 상태와 분리되어 반환된다.
+- [ ] `growthRateChangePp`와 성장 추이·표시 문구는 BE가 계산하고, 원시 성장값이 하나라도 없으면 0 또는 forecast 값으로 대치하지 않는다.
 - [ ] 존재하는 Block의 상세 조회가 사용자·Block 조합당 최근 본 행을 하나만 만들고, 재조회 시 `viewedAt`만 갱신한다.
 - [ ] 목록·개수 조회와 존재하지 않는 Block 상세 조회가 최근 본 기록을 만들거나 갱신하지 않는다.
 - [ ] 상세 스냅샷이 없어도 200 `PENDING`으로 응답하며 `null`과 실제 0점이 구분된다.

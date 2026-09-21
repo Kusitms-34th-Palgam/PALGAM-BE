@@ -1,18 +1,24 @@
 package com.palgam.application.block;
 
 import com.palgam.api.block.dto.BlockDetailResponse;
+import com.palgam.api.block.dto.GrowthRateChangeUnavailableReason;
+import com.palgam.api.block.dto.GrowthTrend;
 import com.palgam.domain.analysis.BlockCustomerEvidenceAxisRepository;
 import com.palgam.domain.analysis.BlockCustomerEvidenceRepository;
 import com.palgam.domain.analysis.BlockDetailSnapshot;
 import com.palgam.domain.analysis.BlockDetailSnapshotRepository;
 import com.palgam.domain.analysis.BlockDetailStatus;
+import com.palgam.domain.analysis.BlockMarketCitationRepository;
 import com.palgam.domain.analysis.BlockMarketSeriesRepository;
+import com.palgam.domain.analysis.MarketScopeType;
 import com.palgam.domain.collection.Block;
 import com.palgam.domain.collection.BlockRepository;
 import com.palgam.domain.user.RecentBlockViewRepository;
 import com.palgam.global.error.BusinessException;
 import com.palgam.global.error.ErrorCode;
 import java.time.Instant;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.util.List;
 import java.util.Map;
 import org.springframework.stereotype.Service;
@@ -28,6 +34,7 @@ public class BlockDetailQueryService {
     private final BlockCustomerEvidenceAxisRepository axisRepository;
     private final BlockCustomerEvidenceRepository evidenceRepository;
     private final BlockMarketSeriesRepository seriesRepository;
+    private final BlockMarketCitationRepository citationRepository;
     private final RecentBlockViewRepository recentBlockViewRepository;
 
     public BlockDetailQueryService(
@@ -36,6 +43,7 @@ public class BlockDetailQueryService {
             BlockCustomerEvidenceAxisRepository axisRepository,
             BlockCustomerEvidenceRepository evidenceRepository,
             BlockMarketSeriesRepository seriesRepository,
+            BlockMarketCitationRepository citationRepository,
             RecentBlockViewRepository recentBlockViewRepository
     ) {
         this.blockRepository = blockRepository;
@@ -43,6 +51,7 @@ public class BlockDetailQueryService {
         this.axisRepository = axisRepository;
         this.evidenceRepository = evidenceRepository;
         this.seriesRepository = seriesRepository;
+        this.citationRepository = citationRepository;
         this.recentBlockViewRepository = recentBlockViewRepository;
     }
 
@@ -80,6 +89,15 @@ public class BlockDetailQueryService {
                 .map(point -> new BlockDetailResponse.SeriesPoint(
                         point.getYear(), point.getValue(), point.getUnit()))
                 .toList();
+        List<BlockDetailResponse.Citation> citations = citationRepository
+                .findBySnapshotIdOrderByDisplayOrder(snapshot.getId()).stream()
+                .map(citation -> new BlockDetailResponse.Citation(
+                        citation.getCitedFor(),
+                        citation.getSourceName(),
+                        citation.getSourceUrl(),
+                        citation.getCitation(),
+                        citation.getCapturedAt()))
+                .toList();
 
         return new BlockDetailResponse(
                 block.getId(),
@@ -89,7 +107,7 @@ public class BlockDetailQueryService {
                 new BlockDetailResponse.Overall(
                         snapshot.getOverallScore(), snapshot.getStatus(), overallSummary(snapshot)),
                 toCustomerEvidence(snapshot, axes, evidence),
-                toMarket(snapshot, series),
+                toMarket(snapshot, series, citations),
                 toLgOpportunity(snapshot));
     }
 
@@ -117,7 +135,8 @@ public class BlockDetailQueryService {
 
     private BlockDetailResponse.Market toMarket(
             BlockDetailSnapshot snapshot,
-            List<BlockDetailResponse.SeriesPoint> series
+            List<BlockDetailResponse.SeriesPoint> series,
+            List<BlockDetailResponse.Citation> citations
     ) {
         if (snapshot.getMarketName() == null
                 && snapshot.getMarketScope() == null
@@ -128,6 +147,7 @@ public class BlockDetailQueryService {
                 && snapshot.getRecentGrowth() == null
                 && snapshot.getForecastCagr() == null
                 && snapshot.getMarketSourceName() == null
+                && snapshot.getMarketResearchStatus() == null
                 && series.isEmpty()) {
             return null;
         }
@@ -141,18 +161,107 @@ public class BlockDetailQueryService {
                 ? null
                 : new BlockDetailResponse.Source(
                         snapshot.getMarketSourceName(), snapshot.getMarketSourceUrl());
+        GrowthRateChange growthRateChange = growthRateChange(snapshot);
         return new BlockDetailResponse.Market(
                 snapshot.getMarketScore(),
                 snapshot.getMarketName(),
                 snapshot.getMarketScope(),
+                snapshot.getMarketTaxonomy(),
+                snapshot.getMarketMappingLevel(),
+                snapshot.getMarketMappingRationale(),
+                snapshot.getMarketScopeType(),
+                scopeLabel(snapshot.getMarketScopeType()),
+                snapshot.getMarketResearchStatus(),
+                snapshot.getMarketResearchStatusReason(),
+                snapshot.getMarketGeography(),
+                snapshot.getMarketCurrency(),
+                snapshot.getMarketBaseYear(),
+                snapshot.getMarketContextMissingReason(),
+                toSize(snapshot.getPreviousSizeYear(), snapshot.getPreviousSizeValue(), snapshot.getPreviousSizeUnit()),
+                snapshot.getPreviousSizeMissingReason(),
                 currentSize,
+                snapshot.getCurrentSizeMissingReason(),
                 snapshot.getHistoricalCagr(),
                 snapshot.getHistoricalCagrNote(),
+                snapshot.getHistoricalCagrPeriodYears(),
                 snapshot.getRecentGrowth(),
                 snapshot.getRecentGrowthPeriod(),
+                snapshot.getRecentGrowthMissingReason(),
                 snapshot.getForecastCagr(),
+                snapshot.getForecastCagrMissingReason(),
+                growthRateChange.value(),
+                growthRateChange.trend(),
+                growthRateChange.label(),
+                growthRateChange.unavailableReason(),
                 series,
-                source);
+                source,
+                citations);
+    }
+
+    private BlockDetailResponse.Size toSize(Integer year, BigDecimal value, String unit) {
+        return year == null ? null : new BlockDetailResponse.Size(year, value, unit);
+    }
+
+    /** UI 문구는 BE가 소유한다. FE는 enum을 보고 자체 문구를 고르지 않는다. */
+    private String scopeLabel(MarketScopeType scopeType) {
+        if (scopeType == null) {
+            return null;
+        }
+        return switch (scopeType) {
+            case DIRECT -> "일치하는 시장";
+            case ADJACENT -> "인접 시장 참고";
+            case UNRESOLVED -> "시장 범위 확인 중";
+        };
+    }
+
+    /**
+     * 성장률 변화는 forecastCagr - recentGrowth(%p)다. 시장 점수와 무관한 UI 해석 정책이며
+     * 경계값(±1, ±5)을 바꾸려면 blocks-api spec과 이 메서드를 함께 바꾼다.
+     */
+    private GrowthRateChange growthRateChange(BlockDetailSnapshot snapshot) {
+        BigDecimal recentGrowth = snapshot.getRecentGrowth();
+        BigDecimal forecastCagr = snapshot.getForecastCagr();
+        if (recentGrowth == null && forecastCagr == null) {
+            return GrowthRateChange.unavailable(GrowthRateChangeUnavailableReason.RECENT_AND_FORECAST_GROWTH_MISSING);
+        }
+        if (recentGrowth == null) {
+            return GrowthRateChange.unavailable(GrowthRateChangeUnavailableReason.RECENT_GROWTH_MISSING);
+        }
+        if (forecastCagr == null) {
+            return GrowthRateChange.unavailable(GrowthRateChangeUnavailableReason.FORECAST_CAGR_MISSING);
+        }
+        BigDecimal value = forecastCagr.subtract(recentGrowth).setScale(4, RoundingMode.HALF_UP);
+        GrowthTrend trend = value.compareTo(new BigDecimal("5")) >= 0
+                ? GrowthTrend.SHARPLY_ACCELERATING
+                : value.compareTo(BigDecimal.ONE) >= 0
+                        ? GrowthTrend.ACCELERATING
+                        : value.compareTo(new BigDecimal("-1")) >= 0
+                                ? GrowthTrend.STEADY
+                                : value.compareTo(new BigDecimal("-5")) > 0
+                                        ? GrowthTrend.DECELERATING
+                                        : GrowthTrend.SHARPLY_DECELERATING;
+        return new GrowthRateChange(value, trend, growthTrendLabel(trend), null);
+    }
+
+    private String growthTrendLabel(GrowthTrend trend) {
+        return switch (trend) {
+            case SHARPLY_ACCELERATING -> "급가속";
+            case ACCELERATING -> "가속";
+            case STEADY -> "유지";
+            case DECELERATING -> "둔화";
+            case SHARPLY_DECELERATING -> "급둔화";
+        };
+    }
+
+    private record GrowthRateChange(
+            BigDecimal value,
+            GrowthTrend trend,
+            String label,
+            GrowthRateChangeUnavailableReason unavailableReason
+    ) {
+        static GrowthRateChange unavailable(GrowthRateChangeUnavailableReason reason) {
+            return new GrowthRateChange(null, null, null, reason);
+        }
     }
 
     private BlockDetailResponse.LgOpportunity toLgOpportunity(BlockDetailSnapshot snapshot) {

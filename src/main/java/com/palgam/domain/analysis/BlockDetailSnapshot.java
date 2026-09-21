@@ -98,6 +98,51 @@ public class BlockDetailSnapshot {
     @Column(name = "market_scope", columnDefinition = "text")
     private String marketScope;
 
+    /** AI가 식별한 시장 taxonomy 원문. 화면 라벨이나 점수로 치환하지 않는다. */
+    @Column(name = "market_taxonomy", columnDefinition = "text")
+    private String marketTaxonomy;
+
+    @Column(name = "market_mapping_level", length = 100)
+    private String marketMappingLevel;
+
+    @Column(name = "market_mapping_rationale", columnDefinition = "text")
+    private String marketMappingRationale;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "market_scope_type", length = 20)
+    private MarketScopeType marketScopeType;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "market_research_status", length = 20)
+    private MarketResearchStatus marketResearchStatus;
+
+    @Column(name = "market_research_status_reason", columnDefinition = "text")
+    private String marketResearchStatusReason;
+
+    @Column(name = "market_geography", length = 100)
+    private String marketGeography;
+
+    @Column(name = "market_currency", length = 3)
+    private String marketCurrency;
+
+    @Column(name = "market_base_year")
+    private Integer marketBaseYear;
+
+    @Column(name = "market_context_missing_reason", columnDefinition = "text")
+    private String marketContextMissingReason;
+
+    @Column(name = "previous_size_year")
+    private Integer previousSizeYear;
+
+    @Column(name = "previous_size_value", precision = 20, scale = 4)
+    private BigDecimal previousSizeValue;
+
+    @Column(name = "previous_size_unit", length = 50)
+    private String previousSizeUnit;
+
+    @Column(name = "previous_size_missing_reason", columnDefinition = "text")
+    private String previousSizeMissingReason;
+
     @Column(name = "current_size_year")
     private Integer currentSizeYear;
 
@@ -107,11 +152,17 @@ public class BlockDetailSnapshot {
     @Column(name = "current_size_unit", length = 50)
     private String currentSizeUnit;
 
+    @Column(name = "current_size_missing_reason", columnDefinition = "text")
+    private String currentSizeMissingReason;
+
     @Column(name = "historical_cagr", precision = 9, scale = 4)
     private BigDecimal historicalCagr;
 
     @Column(name = "historical_cagr_note", columnDefinition = "text")
     private String historicalCagrNote;
+
+    @Column(name = "historical_cagr_period_years")
+    private Short historicalCagrPeriodYears;
 
     @Column(name = "recent_growth", precision = 9, scale = 4)
     private BigDecimal recentGrowth;
@@ -119,8 +170,14 @@ public class BlockDetailSnapshot {
     @Column(name = "recent_growth_period", length = 100)
     private String recentGrowthPeriod;
 
+    @Column(name = "recent_growth_missing_reason", columnDefinition = "text")
+    private String recentGrowthMissingReason;
+
     @Column(name = "forecast_cagr", precision = 9, scale = 4)
     private BigDecimal forecastCagr;
+
+    @Column(name = "forecast_cagr_missing_reason", columnDefinition = "text")
+    private String forecastCagrMissingReason;
 
     @Column(name = "market_source_name", length = 500)
     private String marketSourceName;

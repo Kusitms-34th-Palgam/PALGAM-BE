@@ -9,7 +9,7 @@ Python이 수집·분석한 `Block` 데이터를 Flyway가 관리하는 공유 P
 
 스키마 변경의 소유자는 PALGAM-BE Flyway다. Python과 Spring은 아래 테이블·컬럼·문자열 값·시간대 계약을 함께 사용한다. 모든 PK는 `BIGINT`이며 DB identity가 발급한다. 신규 행 INSERT 시 Python과 Spring 모두 `id`를 직접 지정하지 않는다.
 
-전체 테이블 관계와 V1–V9 변경 내역은 [`PALGAM 통합 ERD 명세`](../erd/palgam-integrated-erd.md)에서 함께 확인한다.
+전체 테이블 관계와 V1–V10 변경 내역은 [`PALGAM 통합 ERD 명세`](../erd/palgam-integrated-erd.md)에서 함께 확인한다.
 
 ## 동작
 
@@ -268,7 +268,7 @@ Python은 고정된 `MegaTrend.code` 목록을 AI 입력에 포함하고, 최대
 | 담당 | 쓰는 테이블 | 책임 |
 |---|---|---|
 | Python | `block`, `block_analysis`, `block_axis_assessment`, `block_evidence`, `block_mega_trend` | 수집·분석·AI 분류 결과를 저장한다. 한 소스 실패가 다른 소스 저장을 중단시키지 않으며 수집 상태는 별도 수집 계약을 따른다. |
-| Python | `block_detail_snapshot`, `block_customer_evidence_axis`, `block_customer_evidence`, `block_market_series` | 블록 상세의 버전별 점수·근거·시장 시계열을 멱등하게 저장한다. Spring은 최신 버전을 읽기만 한다. |
+| Python | `block_detail_snapshot`, `block_customer_evidence_axis`, `block_customer_evidence`, `block_market_series`, `block_market_citation` | 블록 상세의 버전별 점수·근거·시장 시계열·시장 인용을 멱등하게 저장한다. Spring은 최신 버전을 읽기만 한다. |
 | Python | `competitive_positioning_run`, `competitive_company`, `competitive_observation`, `competitive_observation_evidence`, `competitive_positioning_coordinate` | 3C 관측과 좌표를 저장한다. Block 적재와 같은 방식으로 **멱등한 생성 SQL**을 만들고, 운영자가 `psql`로 실행한다. 파이프라인은 DB 드라이버를 직접 쓰지 않는다. |
 | Spring | — | 3C 테이블에 쓰지 않는다. 좌표를 다시 계산하거나 보정하지 않고 조회만 한다. |
 | Spring | `users`, `refresh_tokens`, `bookmark`, `comment`, `recent_block_view`, `positioning_map`, `positioning_map_block`, `weekly_insight` | 인증, 사용자 기능과 주간 요약을 저장한다. `block` 또는 `block_mega_trend`의 AI 분류를 재실행하거나 수정하지 않는다. |
@@ -322,13 +322,24 @@ Python은 고정된 `MegaTrend.code` 목록을 AI 입력에 포함하고, 최대
 - `block_customer_evidence_axis`: 스냅샷별 고객 근거 5축과 표시 순서를 정규화한다.
 - `block_customer_evidence`: 제목·날짜·요약·원본 URL을 보존한다. URL digest는 중복 인덱스에만 쓴다.
 - `block_market_series`: 연도·값·단위와 표시 순서를 정규화한다.
+- `block_market_citation`: 시장 범위 매핑·이전/현재 규모·각 성장률 중 어떤 원시 관측을 뒷받침하는지(`cited_for`)와 출처 URL·인용문을 정규화한다. 단일 `market_source_*`는 V9 호환 읽기 필드로 남기고, 신규 적재는 복수 인용을 이 테이블에 보존한다.
 - `channels`, `related_products`, `related_technologies`는 문자열 배열 JSONB, `internal_checks`는 객체 JSONB다. 개별 요소를 조회하지 않고 파이프라인 원형과 순서를 보존해야 하는 값만 JSONB로 둔다.
 
-Python은 네 테이블을 `(block_id, version)` 기준으로 멱등 적재하고 `formula_version`, `dataset_version`, `analyzed_at`을 남긴다. Spring은 읽기만 하며 점수 계산·결측 보정·AI 호출을 하지 않는다. 스키마와 제약은 PALGAM-BE Flyway가 단일 소유한다.
+Python은 이 테이블들을 `(block_id, version)` 기준으로 멱등 적재하고 `formula_version`, `dataset_version`, `analyzed_at`을 남긴다. Spring은 AI 원시 결과·점수의 재계산·결측 보정·AI 호출을 하지 않는다. 단, API 표시 계약인 `scopeLabel`, `growthRateChangePp`, `growthTrend`, `growthTrendLabel`은 저장된 원시값을 BE가 결정한다. 스키마와 제약은 PALGAM-BE Flyway가 단일 소유한다.
 
 상태는 `PENDING/PARTIAL/READY/NOT_COMPARABLE`이다. 모든 점수의 `NULL`은 모름이고 실제 `0`과 다르다. `READY`는 E5/M/F/경쟁공백/O/Overall을 모두 가져야 한다. `NOT_COMPARABLE`은 경쟁공백/O/Overall이 `NULL`이고 사유가 필수다. `historical_cagr`가 `NULL`이면 사유가 필수다.
 
 `PENDING`은 E5/M/F/경쟁공백/O/Overall을 모두 `NULL`로 둔다. `PARTIAL`은 일부 측정값을 보존할 수 있지만 Overall은 `NULL`이다. M은 시장 상대점수 3개가 모두 있을 때만, F는 fit 원점수 3개가 모두 있을 때만, O는 F와 경쟁공백이 모두 있을 때만, Overall은 E5/M/O가 모두 있을 때만 값을 가질 수 있도록 Flyway CHECK로 결측 대치를 차단한다.
+
+### 시장 조사 원시 계약 (V10)
+
+`market_research_status`는 상세의 점수 상태와 독립적인 AI 수집 완결성이다. `COMPLETE`/`PARTIAL`/`FAILED`만 허용하며 `PARTIAL`·`FAILED`는 비어 있지 않은 사유를 남긴다. `market_scope_type`은 AI 판정 `DIRECT`/`ADJACENT`/`UNRESOLVED`이고, AI는 각각에 대해 `market_taxonomy`, `market_mapping_level`, `market_mapping_rationale`을 저장한다. Spring이 자유 서술 `market_scope`를 이 enum으로 추정하지 않는다.
+
+AI는 지역·ISO-4217 통화·기준 연도와 이전/현재 시장규모를 저장하고, 값이 없는 관측에는 항목별 missing reason을 남긴다. `historical_cagr`는 동일 범위의 실적 기간이 3년 이상일 때만 저장하며 `historical_cagr_period_years >= 3`을 DB가 강제한다. NULL이면 기존 `historical_cagr_note`가 이유다. `recent_growth`와 `forecast_cagr`가 NULL이면 각각 missing reason이 필수다. 어느 NULL도 0 또는 다른 CAGR로 대치하지 않는다.
+
+`COMPLETE`/`PARTIAL` 시장 조사에는 범위 매핑 인용과 실제로 저장한 이전/현재 규모·성장률별 인용이 있어야 한다. 이 부모-자식 규칙은 `assert_block_market_research_complete()`가 검사하며, PALGAM-AI 적재 트랜잭션은 기존 `assert_block_detail_snapshot_complete()`에 이어 COMMIT 직전에 호출한다. `FAILED`는 원시 숫자가 없는 조사 실패이므로 출처를 가짜로 만들지 않고 실패 사유만 저장할 수 있다.
+
+기존 V9 스냅샷은 범위 판정·수집 완결성·항목별 결측 사유를 소급해 알 수 없으므로 V10 컬럼을 NULL로 보존한다. 데이터 migration으로 `DIRECT`/`COMPLETE` 같은 AI 판정을 만들어 넣지 않는다. PALGAM-AI가 다음 새 `version`을 적재할 때만 V10 원시 계약을 채운다.
 
 시장 점수의 재현을 위해 `market_size_relative_score`, `recent_growth_relative_score`, `forecast_growth_relative_score`도 스냅샷에 함께 저장한다. `READY` 스냅샷의 고객 근거 축은 정확히 5개여야 하며 AI 적재 트랜잭션은 COMMIT 직전에 `SELECT assert_block_detail_snapshot_complete();`를 호출한다.
 

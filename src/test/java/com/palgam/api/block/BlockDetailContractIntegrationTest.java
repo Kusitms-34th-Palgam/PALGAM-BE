@@ -135,6 +135,125 @@ class BlockDetailContractIntegrationTest {
 
     @Test
     @Transactional
+    @DisplayName("시장 범위와 성장 변화는 AI 원시값을 보존하고 BE가 표시 계약으로 계산한다")
+    void returnsExplicitMarketabilityContract() throws Exception {
+        Block block = saveBlock("인접 시장 조사 블록");
+        long snapshotId = insertSnapshot(block.getId(), 1, "READY", "70.67", null);
+        insertAxes(snapshotId);
+        applyMarketResearchContract(snapshotId, "ADJACENT", "PARTIAL");
+        jdbcTemplate.update(
+                """
+                insert into block_market_citation
+                    (snapshot_id, display_order, cited_for, source_name, source_url, citation, captured_at)
+                values
+                    (?, 1, 'SCOPE_MAPPING', '시장 보고서', 'https://example.com/scope',
+                        '시드 제품은 상위 시장의 인접 제품군으로 분류된다.', TIMESTAMPTZ '2026-09-20 00:00:00+00'),
+                    (?, 2, 'PREVIOUS_SIZE', '시장 보고서', 'https://example.com/previous',
+                        '2022년 시장 규모 관측값', TIMESTAMPTZ '2026-09-20 00:00:00+00'),
+                    (?, 3, 'CURRENT_SIZE', '시장 보고서', 'https://example.com/current',
+                        '2025년 시장 규모 관측값', TIMESTAMPTZ '2026-09-20 00:00:00+00'),
+                    (?, 4, 'RECENT_GROWTH', '시장 보고서', 'https://example.com/recent',
+                        '최근 성장률 관측값', TIMESTAMPTZ '2026-09-20 00:00:00+00'),
+                    (?, 5, 'FORECAST_CAGR', '시장 보고서', 'https://example.com/forecast',
+                        '전망 CAGR 관측값', TIMESTAMPTZ '2026-09-20 00:00:00+00')
+                """,
+                snapshotId, snapshotId, snapshotId, snapshotId, snapshotId);
+        jdbcTemplate.queryForObject("select assert_block_market_research_complete()", Object.class);
+
+        mockMvc.perform(get("/api/blocks/{blockId}", block.getId())
+                        .header(HttpHeaders.AUTHORIZATION, bearer()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.market.scopeType").value("adjacent"))
+                .andExpect(jsonPath("$.data.market.scopeLabel").value("인접 시장 참고"))
+                .andExpect(jsonPath("$.data.market.researchStatus").value("partial"))
+                .andExpect(jsonPath("$.data.market.taxonomy").value("가정용 서비스 로봇 > 로봇청소기"))
+                .andExpect(jsonPath("$.data.market.previousSize.year").value(2022))
+                .andExpect(jsonPath("$.data.market.growthRateChangePp").value(1.8))
+                .andExpect(jsonPath("$.data.market.growthTrend").value("ACCELERATING"))
+                .andExpect(jsonPath("$.data.market.growthTrendLabel").value("가속"))
+                .andExpect(jsonPath("$.data.market.growthRateChangeUnavailableReason").doesNotExist())
+                .andExpect(jsonPath("$.data.market.citations[0].citedFor").value("SCOPE_MAPPING"))
+                .andExpect(jsonPath("$.data.market.citations[0].citation")
+                        .value("시드 제품은 상위 시장의 인접 제품군으로 분류된다."))
+                .andExpect(jsonPath("$.data.market.citations[0].capturedAt")
+                        .value("2026-09-20T00:00:00Z"));
+    }
+
+    @Test
+    @Transactional
+    @DisplayName("성장 원시값이 없으면 변화율을 대치하지 않고 계산 불가 사유를 반환한다")
+    void preservesMissingGrowthWithoutSubstitution() throws Exception {
+        Block block = saveBlock("시장 조사 실패 블록");
+        long snapshotId = jdbcTemplate.queryForObject(
+                """
+                insert into block_detail_snapshot (
+                    block_id, version, formula_version, dataset_version, status, status_reason,
+                    historical_cagr_note, channels, related_products, related_technologies,
+                    internal_checks, analyzed_at, created_at, updated_at
+                ) values (
+                    ?, 1, 'detail-v2', 'market-failed-fixture-v1', 'PARTIAL', '시장 조사 실패',
+                    '동일 범위 3년 실적을 확보하지 못함', '[]'::jsonb, '[]'::jsonb, '[]'::jsonb,
+                    '{}'::jsonb, ?, ?, ?
+                ) returning id
+                """,
+                Long.class,
+                block.getId(),
+                Timestamp.from(Instant.parse("2026-09-18T00:00:00Z")),
+                Timestamp.from(Instant.parse("2026-09-18T00:00:00Z")),
+                Timestamp.from(Instant.parse("2026-09-18T00:00:00Z")));
+        jdbcTemplate.update(
+                """
+                update block_detail_snapshot set
+                    market_taxonomy = null,
+                    market_mapping_level = null,
+                    market_mapping_rationale = null,
+                    market_scope_type = 'UNRESOLVED',
+                    market_research_status = 'FAILED',
+                    market_research_status_reason = '허용된 출처에서 시장 규모와 성장률을 확인하지 못함',
+                    market_context_missing_reason = '조사 실패',
+                    previous_size_missing_reason = '조사 실패',
+                    current_size_missing_reason = '조사 실패',
+                    recent_growth_missing_reason = '조사 실패',
+                    forecast_cagr_missing_reason = '조사 실패'
+                where id = ?
+                """,
+                snapshotId);
+
+        mockMvc.perform(get("/api/blocks/{blockId}", block.getId())
+                        .header(HttpHeaders.AUTHORIZATION, bearer()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.market.scopeType").value("unresolved"))
+                .andExpect(jsonPath("$.data.market.scopeLabel").value("시장 범위 확인 중"))
+                .andExpect(jsonPath("$.data.market.researchStatus").value("failed"))
+                .andExpect(jsonPath("$.data.market.taxonomy").doesNotExist())
+                .andExpect(jsonPath("$.data.market.recentGrowth").doesNotExist())
+                .andExpect(jsonPath("$.data.market.forecastCagr").doesNotExist())
+                .andExpect(jsonPath("$.data.market.growthRateChangePp").doesNotExist())
+                .andExpect(jsonPath("$.data.market.growthTrend").doesNotExist())
+                .andExpect(jsonPath("$.data.market.growthRateChangeUnavailableReason")
+                        .value("RECENT_AND_FORECAST_GROWTH_MISSING"));
+    }
+
+    @Test
+    @Transactional
+    @DisplayName("실적 기간이 3년 미만인 historical CAGR은 DB가 거부한다")
+    void rejectsHistoricalCagrWithoutThreeYearPeriod() {
+        Block block = saveBlock("과거 CAGR 기간 검증 블록");
+        long snapshotId = insertSnapshot(block.getId(), 1, "READY", "70.67", null);
+        applyMarketResearchContract(snapshotId, "DIRECT", "COMPLETE");
+
+        assertThatThrownBy(() -> jdbcTemplate.update(
+                """
+                update block_detail_snapshot
+                set historical_cagr = 7.25, historical_cagr_note = null, historical_cagr_period_years = 2
+                where id = ?
+                """,
+                snapshotId))
+                .isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    @Test
+    @Transactional
     @DisplayName("NOT_COMPARABLE은 실제 0점과 구분해 기회도와 Overall을 null로 보존한다")
     void preservesNotComparableNulls() throws Exception {
         Block block = saveBlock("비교 불가 블록");
@@ -418,6 +537,34 @@ class BlockDetailContractIntegrationTest {
                 Timestamp.from(Instant.parse("2026-09-18T00:00:00Z")),
                 Timestamp.from(Instant.parse("2026-09-18T00:00:00Z")),
                 Timestamp.from(Instant.parse("2026-09-18T00:00:00Z")));
+    }
+
+    private void applyMarketResearchContract(long snapshotId, String scopeType, String researchStatus) {
+        jdbcTemplate.update(
+                """
+                update block_detail_snapshot set
+                    market_taxonomy = '가정용 서비스 로봇 > 로봇청소기',
+                    market_mapping_level = 'product_family',
+                    market_mapping_rationale = '시드 제품과 같은 제품군 또는 상위 제품군 시장을 명시적으로 매핑했다.',
+                    market_scope_type = ?,
+                    market_research_status = ?,
+                    market_research_status_reason = case when ? = 'PARTIAL' then '이전 시장 규모 출처가 1건뿐임' else null end,
+                    market_geography = '글로벌',
+                    market_currency = 'USD',
+                    market_base_year = 2025,
+                    previous_size_year = 2022,
+                    previous_size_value = 100.00,
+                    previous_size_unit = 'USD_MILLION',
+                    previous_size_missing_reason = null,
+                    current_size_missing_reason = null,
+                    recent_growth_missing_reason = null,
+                    forecast_cagr_missing_reason = null
+                where id = ?
+                """,
+                scopeType,
+                researchStatus,
+                researchStatus,
+                snapshotId);
     }
 
     private long insertSnapshot(Long blockId, int version, String status, String overallScore, String reason) {
