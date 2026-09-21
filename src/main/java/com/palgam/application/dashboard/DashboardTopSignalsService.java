@@ -61,7 +61,7 @@ public class DashboardTopSignalsService {
             BlockTopSignalRow row = rows.get(i);
             BigDecimal previousScore = scoresSevenDaysAgo.get(row.id());
             BigDecimal scoreChange = previousScore == null ? null : row.overallScore().subtract(previousScore);
-            items.add(new TopSignalItemResponse(i + 1, row.id(), row.title(), row.relationType(), row.overallScore(), scoreChange));
+            items.add(new TopSignalItemResponse(i + 1, row.id(), row.title(), row.businessDivision(), row.overallScore(), scoreChange));
         }
 
         return new TopSignalsResponse(items);

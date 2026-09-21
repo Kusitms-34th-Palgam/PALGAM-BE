@@ -2,6 +2,7 @@ package com.palgam.application.bookmark;
 
 import com.palgam.api.bookmark.dto.BookmarkItemResponse;
 import com.palgam.api.bookmark.dto.BookmarkListResponse;
+import com.palgam.application.block.AssessmentNoticeFactory;
 import com.palgam.application.block.JsonNodes;
 import com.palgam.domain.analysis.BlockAnalysis;
 import com.palgam.domain.analysis.BlockAnalysisRepository;
@@ -28,13 +29,16 @@ public class BookmarkService {
     private final BookmarkRepository bookmarkRepository;
     private final BlockRepository blockRepository;
     private final BlockAnalysisRepository blockAnalysisRepository;
+    private final AssessmentNoticeFactory assessmentNoticeFactory;
 
     public BookmarkService(BookmarkRepository bookmarkRepository,
                            BlockRepository blockRepository,
-                           BlockAnalysisRepository blockAnalysisRepository) {
+                           BlockAnalysisRepository blockAnalysisRepository,
+                           AssessmentNoticeFactory assessmentNoticeFactory) {
         this.bookmarkRepository = bookmarkRepository;
         this.blockRepository = blockRepository;
         this.blockAnalysisRepository = blockAnalysisRepository;
+        this.assessmentNoticeFactory = assessmentNoticeFactory;
     }
 
     /**
@@ -68,15 +72,15 @@ public class BookmarkService {
                 .map(block -> toItem(block, latestAnalyses.get(block.getId())))
                 .toList();
 
-        return new BookmarkListResponse(items, items.size());
+        return new BookmarkListResponse(items, items.size(), assessmentNoticeFactory.create());
     }
 
     private BookmarkItemResponse toItem(Block block, BlockAnalysis analysis) {
         return new BookmarkItemResponse(
                 block.getId(),
                 block.getTitle(),
-                block.getRelationType(),
+                block.getBusinessDivision(),
                 JsonNodes.toStringList(block.getKeywords()),
-                analysis == null ? null : JsonNodes.toPlainValue(analysis.getLgConnection()));
+                analysis == null ? null : analysis.getOverallScore());
     }
 }

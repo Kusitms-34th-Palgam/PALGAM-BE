@@ -10,7 +10,6 @@ import com.palgam.domain.analysis.BlockAnalysis;
 import com.palgam.domain.analysis.BlockAnalysisRepository;
 import com.palgam.domain.collection.Block;
 import com.palgam.domain.collection.BlockRepository;
-import com.palgam.domain.collection.RelationType;
 import com.palgam.domain.common.BusinessDivision;
 import com.palgam.domain.user.User;
 import com.palgam.domain.user.UserRepository;
@@ -100,6 +99,22 @@ class BlockControllerIntegrationTest {
                 .andExpect(jsonPath("$.data.items[*].title")
                         .value(org.hamcrest.Matchers.everyItem(
                                 org.hamcrest.Matchers.containsString("로봇청소기"))));
+    }
+
+    @Test
+    @Transactional
+    @DisplayName("목록 항목은 사업부를 반환하고 relationType을 노출하지 않는다")
+    void listItemsExposeBusinessDivisionAndNotRelationType() throws Exception {
+        Block block = saveBlock("사업부 계약 블록");
+
+        mockMvc.perform(get("/api/blocks")
+                        .param("keyword", "사업부 계약")
+                        .header(HttpHeaders.AUTHORIZATION, bearer()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items[?(@.id == %d)].businessDivision".formatted(block.getId()))
+                        .value(org.hamcrest.Matchers.hasItem("LIVING_SOLUTION")))
+                .andExpect(jsonPath("$.data.items[*].relationType")
+                        .value(org.hamcrest.Matchers.empty()));
     }
 
     @Test
@@ -243,32 +258,36 @@ class BlockControllerIntegrationTest {
 
     @Test
     @Transactional
-    @DisplayName("개수 조회는 0건 유형도 생략하지 않고 5개 유형을 모두 반환한다")
-    void returnsEveryRelationTypeIncludingZero() throws Exception {
+    @DisplayName("개수 조회는 0건 사업부도 생략하지 않고 4개 사업부를 모두 반환한다")
+    void returnsEveryBusinessDivisionIncludingZero() throws Exception {
         mockMvc.perform(get("/api/blocks/counts").header(HttpHeaders.AUTHORIZATION, bearer()))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.counts.length()").value(5))
-                .andExpect(jsonPath("$.data.counts[*].relationType")
+                .andExpect(jsonPath("$.data.counts.length()").value(4))
+                .andExpect(jsonPath("$.data.counts[*].businessDivision")
                         .value(org.hamcrest.Matchers.containsInAnyOrder(
-                                "FUTURE", "INNOVATION", "STABLE", "EXPANSION", "UNCLASSIFIED")));
+                                "LIVING_SOLUTION", "KITCHEN_SOLUTION", "BUILTIN_COOKING", "COMPONENT_SOLUTION")))
+                .andExpect(jsonPath("$.data.counts[*].relationType")
+                        .value(org.hamcrest.Matchers.empty()));
     }
 
     @Test
     @Transactional
-    @DisplayName("연관성이 없는 블록은 UNCLASSIFIED로만 집계되고 counts 합은 totalCount와 같다")
-    void countsUnclassifiedSeparatelyAndSumsToTotal() throws Exception {
+    @DisplayName("사업부별로 집계되고 counts 합은 totalCount와 같다")
+    void countsByBusinessDivisionAndSumsToTotal() throws Exception {
         blockRepository.save(new Block(
-                "미분류 블록",
+                "키친 블록",
                 "조회 테스트 fixture",
-                BusinessDivision.LIVING_SOLUTION,
-                null,
+                BusinessDivision.KITCHEN_SOLUTION,
                 JsonNodeFactory.instance.arrayNode()));
-        saveBlock("혁신 블록");
+        saveBlock("리빙 블록");
 
         String body = mockMvc.perform(get("/api/blocks/counts")
                         .header(HttpHeaders.AUTHORIZATION, bearer()))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.counts[?(@.relationType == 'UNCLASSIFIED')].count")
+                .andExpect(jsonPath("$.data.counts[?(@.businessDivision == 'KITCHEN_SOLUTION')].count")
+                        .value(org.hamcrest.Matchers.hasItem(
+                                org.hamcrest.Matchers.greaterThanOrEqualTo(1))))
+                .andExpect(jsonPath("$.data.counts[?(@.businessDivision == 'LIVING_SOLUTION')].count")
                         .value(org.hamcrest.Matchers.hasItem(
                                 org.hamcrest.Matchers.greaterThanOrEqualTo(1))))
                 .andReturn().getResponse().getContentAsString();
@@ -382,7 +401,6 @@ class BlockControllerIntegrationTest {
                 title,
                 "조회 테스트 fixture",
                 BusinessDivision.LIVING_SOLUTION,
-                RelationType.INNOVATION,
                 JsonNodeFactory.instance.arrayNode().add("키워드")));
     }
 

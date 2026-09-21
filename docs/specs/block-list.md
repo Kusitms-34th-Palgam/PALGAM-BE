@@ -12,7 +12,7 @@
 
 1. 클라이언트가 `Authorization: Bearer <accessToken>`과 함께 `GET /api/blocks` 요청(선택적으로 `page`/`size`/`keyword`)
 2. `keyword`가 주어지면 title에 그 문자열이 포함된(대소문자 무시) Block만 대상으로, 없으면 전체 Block을 대상으로 조회
-3. 각 Block마다 최신 version 분석의 점수·연관성 유형·메가트렌드·북마크 여부·댓글 수를 합쳐 반환
+3. 각 Block마다 최신 version 분석의 점수·사업부·메가트렌드·북마크 여부·댓글 수를 합쳐 반환
 4. `page`/`size` 페이지네이션은 검색 결과에도 동일하게 적용
 
 ## API 계약
@@ -42,7 +42,6 @@ Header: `Authorization: Bearer <accessToken>`
         "summary": "로봇팔 탑재 로봇청소기",
         "businessDivision": "LIVING_SOLUTION",
         "megaTrends": [{ "id": 1, "name": "1인 가구" }],
-        "relationType": "INNOVATION",
         "keywords": ["robot_vacuum", "로봇팔"],
         "overallScore": 70.67,
         "coverage": 1.00,
@@ -75,6 +74,7 @@ Header: `Authorization: Bearer <accessToken>`
 | `keyword` | title 부분 일치, 대소문자 구분 없음. 생략/빈 문자열은 필터 없음과 같다 |
 | `data.totalCount` | `keyword` 필터를 만족하는 전체 Block 수(현재 페이지 건수가 아니다) |
 | `data.items[].overallScore` | 해당 Block의 최신 version 분석 점수. `null`이면 미산출, `0.00`은 측정된 값 |
+| `data.items[].businessDivision` | Block의 사업부 코드. 응답에 `relationType`은 내려가지 않는다 |
 
 ## 예외 처리
 
@@ -90,6 +90,7 @@ Header: `Authorization: Bearer <accessToken>`
 - [ ] `keyword`는 대소문자를 구분하지 않는다
 - [ ] `keyword`를 생략하거나 빈 문자열이면 전체 목록을 반환한다
 - [ ] 검색 결과에도 `page`/`size` 페이지네이션이 정상 적용된다
+- [ ] 목록 항목은 `businessDivision`을 반환하고 `relationType`을 반환하지 않는다
 - [ ] 토큰 없이 요청 시 `ApiResponse` 형식으로 401을 반환한다
 
 ## 관련 Decision

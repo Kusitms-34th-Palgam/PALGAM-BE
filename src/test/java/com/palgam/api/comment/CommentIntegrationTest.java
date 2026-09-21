@@ -71,9 +71,9 @@ class CommentIntegrationTest {
         otherToken = jwtProvider.createAccessToken(other.getId());
 
         blockA = blockRepository.save(new Block(
-                "블록 A", null, BusinessDivision.LIVING_SOLUTION, null, JsonNodeFactory.instance.arrayNode()));
+                "블록 A", null, BusinessDivision.LIVING_SOLUTION, JsonNodeFactory.instance.arrayNode()));
         blockB = blockRepository.save(new Block(
-                "블록 B", null, BusinessDivision.LIVING_SOLUTION, null, JsonNodeFactory.instance.arrayNode()));
+                "블록 B", null, BusinessDivision.LIVING_SOLUTION, JsonNodeFactory.instance.arrayNode()));
     }
 
     private User saveUser(String prefix) {

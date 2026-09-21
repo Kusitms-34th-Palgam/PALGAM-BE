@@ -100,7 +100,7 @@ class DashboardControllerIntegrationTest {
 
     private Block createBlockWithScore(String title, BusinessDivision businessDivision, BigDecimal score, Instant analyzedAt) {
         Block block = blockRepository.save(new Block(
-                title, null, businessDivision, null, JsonNodeFactory.instance.arrayNode()));
+                title, null, businessDivision, JsonNodeFactory.instance.arrayNode()));
         if (score != null) {
             blockAnalysisRepository.save(new BlockAnalysis(
                     block, 1, score, new BigDecimal("1.00"), null, null, null, analyzedAt));
@@ -118,7 +118,7 @@ class DashboardControllerIntegrationTest {
         for (String keyword : keywords) {
             keywordsNode.add(keyword);
         }
-        blockRepository.save(new Block(title, null, BusinessDivision.LIVING_SOLUTION, null, keywordsNode));
+        blockRepository.save(new Block(title, null, BusinessDivision.LIVING_SOLUTION, keywordsNode));
     }
 
     @Test
@@ -225,6 +225,8 @@ class DashboardControllerIntegrationTest {
                 .andExpect(jsonPath("$.data.items[0].rank").value(1))
                 .andExpect(jsonPath("$.data.items[0].title").value("내 사업부 1위"))
                 .andExpect(jsonPath("$.data.items[0].overallScore").value(96.00))
+                .andExpect(jsonPath("$.data.items[0].businessDivision").value("LIVING_SOLUTION"))
+                .andExpect(jsonPath("$.data.items[0].relationType").doesNotExist())
                 .andExpect(jsonPath("$.data.items[3].rank").value(4))
                 .andExpect(jsonPath("$.data.items[3].title").value("내 사업부 4위"));
     }
@@ -241,7 +243,8 @@ class DashboardControllerIntegrationTest {
                         .header("Authorization", "Bearer " + accessToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.items[0].title").value("다른 사업부 최고점"))
-                .andExpect(jsonPath("$.data.items[0].overallScore").value(99.00));
+                .andExpect(jsonPath("$.data.items[0].overallScore").value(99.00))
+                .andExpect(jsonPath("$.data.items[0].businessDivision").value("KITCHEN_SOLUTION"));
     }
 
     @Test

@@ -118,7 +118,7 @@ X와 Y는 이미 배치 전역 스케일(`scale_patent`, `scale_news`)로 정규
 | blocks[].blockId | `number` | Block ID |
 | blocks[].title | `string` | Block 제목 |
 | blocks[].keywords | `string[]` | Block 키워드. 없으면 빈 배열 |
-| blocks[].relationType | `string \| null` | 연관성 유형. 미분류면 `null` |
+| blocks[].businessDivision | `string` | Block의 사업부 코드. 응답에 `relationType`은 내려가지 않는다 |
 | blocks[].overallScore | `number \| null` | 최신 분석의 종합 점수. 미산출이면 `null` |
 | blocks[].relativeX | `number \| null` | X축 좌표. `0`~`1`. 좌표가 없으면 `null` |
 | blocks[].relativeY | `number \| null` | Y축 좌표. `0`~`1`. 좌표가 없으면 `null` |
@@ -137,8 +137,8 @@ X와 Y는 이미 배치 전역 스케일(`scale_patent`, `scale_news`)로 정규
         {
           "blockId": 101,
           "title": "유아용품 살균건조기",
-          "keywords": ["젖병", "장난감", "건조기"],
-          "relationType": "INNOVATION",
+          "keywords": ["젯병", "장난감", "건조기"],
+          "businessDivision": "LIVING_SOLUTION",
           "overallScore": 96.0,
           "relativeX": 0.2,
           "relativeY": 0.8,
@@ -149,7 +149,7 @@ X와 Y는 이미 배치 전역 스케일(`scale_patent`, `scale_news`)로 정규
           "blockId": 102,
           "title": "미디어월 숨김 수납",
           "keywords": ["수납", "미디어월"],
-          "relationType": null,
+          "businessDivision": "LIVING_SOLUTION",
           "overallScore": null,
           "relativeX": null,
           "relativeY": null,
@@ -331,7 +331,7 @@ X와 Y는 이미 배치 전역 스케일(`scale_patent`, `scale_news`)로 정규
 | blocks[].blockId | `number` | Block ID |
 | blocks[].title | `string` | Block 제목. **현재 값**이다 |
 | blocks[].keywords | `string[]` | Block 키워드. **현재 값**이다 |
-| blocks[].relationType | `string \| null` | 연관성 유형. **현재 값**이다 |
+| blocks[].businessDivision | `string` | Block의 사업부 코드. **현재 값**이다 |
 | blocks[].overallScore | `number \| null` | 최신 분석의 종합 점수. **현재 값**이다 |
 | blocks[].relativeX | `number` | X축 좌표. **저장 당시 값** |
 | blocks[].relativeY | `number` | Y축 좌표. **저장 당시 값** |
@@ -356,8 +356,8 @@ X와 Y는 이미 배치 전역 스케일(`scale_patent`, `scale_news`)로 정규
         {
           "blockId": 101,
           "title": "유아용품 살균건조기",
-          "keywords": ["젖병", "장난감", "건조기"],
-          "relationType": "INNOVATION",
+          "keywords": ["젯병", "장난감", "건조기"],
+          "businessDivision": "LIVING_SOLUTION",
           "overallScore": 96.0,
           "relativeX": 0.2,
           "relativeY": 0.8,

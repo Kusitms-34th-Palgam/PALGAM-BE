@@ -50,7 +50,7 @@ Python은 고정된 `MegaTrend.code` 목록을 AI 입력에 포함하고, 최대
 |  | `title` | `VARCHAR(200)`, 카드 제목 |
 |  | `summary` | `TEXT` NULL |
 |  | `business_division` | `VARCHAR(30)`, BusinessDivision 계약 |
-|  | `relation_type` | `VARCHAR(20)` NULL, `FUTURE`/`INNOVATION`/`STABLE`/`EXPANSION` |
+|  | `relation_type` | `VARCHAR(20)` NULL, `FUTURE`/`INNOVATION`/`STABLE`/`EXPANSION`. Python 파이프라인 소유이며 Spring 응답 계약에서는 사용하지 않는다 |
 |  | `keywords` | `JSONB`, 문자열 배열, 기본값 `[]` |
 |  | `external_key` | `VARCHAR(200)` NULL, Python 파이프라인의 재실행 식별자. Spring이 만든 행은 NULL |
 |  | `created_at`, `updated_at` | `TIMESTAMPTZ` |
@@ -204,7 +204,7 @@ Python은 고정된 `MegaTrend.code` 목록을 AI 입력에 포함하고, 최대
 
 - `BusinessDivision`은 `LIVING_SOLUTION`(리빙솔루션), `KITCHEN_SOLUTION`(키친솔루션), `BUILTIN_COOKING`(빌트인쿠킹), `COMPONENT_SOLUTION`(부품솔루션) 네 코드다. Java enum과 DB CHECK로 이 목록만 허용한다. `User`·`WeeklyInsight`에서는 NULL을 허용하고, `Block`에서는 필수로 둔다.
 - `PARTS_SOLUTION`은 과거 표기이며 새 데이터에 쓰지 않는다. 기존 값은 Flyway가 `COMPONENT_SOLUTION`으로 정규화한다.
-- 나머지 문자열 분류값은 Java enum과 동일한 대문자 문자열을 저장하고 DB CHECK로 값 범위를 고정한다: `relationType`, `BlockAxisAssessment.axis`, `BlockAxisAssessment.status`, `BlockEvidence.sourceType`, `Channel.type`.
+- 나머지 문자열 분류값은 대문자 문자열을 저장하고 DB CHECK로 값 범위를 고정한다: `relation_type`(Python 전용), `BlockAxisAssessment.axis`, `BlockAxisAssessment.status`, `BlockEvidence.sourceType`, `Channel.type`.
 - `MegaTrend`는 AI가 새 이름을 생성하지 않는 닫힌 목록이다. 초기 참조 데이터는 다음 8개를 Flyway로 삽입한다.
 
 | code | name |

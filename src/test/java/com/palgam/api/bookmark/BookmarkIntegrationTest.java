@@ -12,7 +12,6 @@ import com.palgam.domain.analysis.BlockAnalysis;
 import com.palgam.domain.analysis.BlockAnalysisRepository;
 import com.palgam.domain.collection.Block;
 import com.palgam.domain.collection.BlockRepository;
-import com.palgam.domain.collection.RelationType;
 import com.palgam.domain.common.BusinessDivision;
 import com.palgam.domain.user.User;
 import com.palgam.domain.user.UserRepository;
@@ -67,20 +66,20 @@ class BookmarkIntegrationTest {
         accessToken = jwtProvider.createAccessToken(seededUser.getId());
 
         robotVacuum = blockRepository.save(new Block(
-                "로봇팔 청소기", "장애물을 치우는 로봇청소기", BusinessDivision.LIVING_SOLUTION, RelationType.INNOVATION,
+                "로봇팔 청소기", "장애물을 치우는 로봇청소기", BusinessDivision.LIVING_SOLUTION,
                 JsonNodeFactory.instance.arrayNode().add("robot_vacuum").add("로봇팔")));
         blockAnalysisRepository.save(new BlockAnalysis(
                 robotVacuum, 1, new BigDecimal("35.71"), new BigDecimal("0.70"),
                 JsonNodeFactory.instance.objectNode().put("note", "lg-connection"), null, null, Instant.now()));
 
         washer = blockRepository.save(new Block(
-                "3드럼 세탁기", "분리세탁 지원 세탁기", BusinessDivision.LIVING_SOLUTION, null,
+                "3드럼 세탁기", "분리세탁 지원 세탁기", BusinessDivision.LIVING_SOLUTION,
                 JsonNodeFactory.instance.arrayNode().add("laundry")));
     }
 
     @Test
     @Transactional
-    @DisplayName("북마크 등록 후 목록 조회에 나타나고, id/title/relationType/keywords/lgConnection이 정확하다")
+    @DisplayName("북마크 항목에 사업부와 최신 종합점수를 반환하고 제거된 필드는 노출하지 않는다")
     void registersAndAppearsInList() throws Exception {
         mockMvc.perform(post("/api/blocks/{blockId}/bookmark", robotVacuum.getId())
                         .header("Authorization", "Bearer " + accessToken))
@@ -93,9 +92,54 @@ class BookmarkIntegrationTest {
                 .andExpect(jsonPath("$.data.items.length()").value(1))
                 .andExpect(jsonPath("$.data.items[0].id").value(robotVacuum.getId()))
                 .andExpect(jsonPath("$.data.items[0].title").value("로봇팔 청소기"))
-                .andExpect(jsonPath("$.data.items[0].relationType").value("INNOVATION"))
+                .andExpect(jsonPath("$.data.items[0].businessDivision").value("LIVING_SOLUTION"))
                 .andExpect(jsonPath("$.data.items[0].keywords[0]").value("robot_vacuum"))
-                .andExpect(jsonPath("$.data.items[0].lgConnection.note").value("lg-connection"));
+                .andExpect(jsonPath("$.data.items[0].overallScore").value(35.71))
+                .andExpect(jsonPath("$.data.items[0].relationType").doesNotExist())
+                .andExpect(jsonPath("$.data.items[0].lgConnection").doesNotExist())
+                .andExpect(jsonPath("$.data.assessmentNotice")
+                        .value("현재 점수는 일부 축만 측정한 조사 우선순위입니다. 완결된 사업성 점수가 아닙니다."));
+    }
+
+    @Test
+    @Transactional
+    @DisplayName("북마크 항목은 최신 분석 version의 종합점수를 반환한다")
+    void returnsOverallScoreFromLatestAnalysisVersion() throws Exception {
+        blockAnalysisRepository.save(new BlockAnalysis(
+                robotVacuum, 2, new BigDecimal("48.25"), BigDecimal.ONE,
+                null, null, null, Instant.now().plusSeconds(1)));
+        mockMvc.perform(post("/api/blocks/{blockId}/bookmark", robotVacuum.getId())
+                        .header("Authorization", "Bearer " + accessToken))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(get("/api/bookmarks").header("Authorization", "Bearer " + accessToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items[0].overallScore").value(48.25));
+    }
+
+    @Test
+    @Transactional
+    @DisplayName("분석 미산출 점수 null과 측정값 0을 구분한다")
+    void distinguishesMissingScoreFromMeasuredZero() throws Exception {
+        blockAnalysisRepository.save(new BlockAnalysis(
+                washer, 1, BigDecimal.ZERO, BigDecimal.ONE,
+                null, null, null, Instant.now()));
+        Block pending = blockRepository.save(new Block(
+                "분석 대기 블록", "아직 분석되지 않음", BusinessDivision.KITCHEN_SOLUTION,
+                JsonNodeFactory.instance.arrayNode()));
+        mockMvc.perform(post("/api/blocks/{blockId}/bookmark", washer.getId())
+                        .header("Authorization", "Bearer " + accessToken))
+                .andExpect(status().isOk());
+        mockMvc.perform(post("/api/blocks/{blockId}/bookmark", pending.getId())
+                        .header("Authorization", "Bearer " + accessToken))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(get("/api/bookmarks").header("Authorization", "Bearer " + accessToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items[0].id").value(pending.getId()))
+                .andExpect(jsonPath("$.data.items[0].overallScore").value(org.hamcrest.Matchers.nullValue()))
+                .andExpect(jsonPath("$.data.items[1].id").value(washer.getId()))
+                .andExpect(jsonPath("$.data.items[1].overallScore").value(0));
     }
 
     @Test

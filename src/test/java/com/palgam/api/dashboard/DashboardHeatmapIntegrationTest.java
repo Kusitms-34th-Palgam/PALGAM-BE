@@ -113,7 +113,7 @@ class DashboardHeatmapIntegrationTest {
 
     private Block createBlockWithMegaTrend(String title, MegaTrend megaTrend) {
         Block block = blockRepository.save(new Block(
-                title, null, BusinessDivision.LIVING_SOLUTION, null, JsonNodeFactory.instance.arrayNode()));
+                title, null, BusinessDivision.LIVING_SOLUTION, JsonNodeFactory.instance.arrayNode()));
         blockMegaTrendRepository.save(new BlockMegaTrend(block, megaTrend, (short) 1));
         return block;
     }
