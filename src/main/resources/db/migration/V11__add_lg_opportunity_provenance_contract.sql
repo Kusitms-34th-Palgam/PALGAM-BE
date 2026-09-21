@@ -21,8 +21,45 @@ ALTER TABLE block_detail_snapshot
     ADD CONSTRAINT ck_block_detail_snapshot_gap_state CHECK (
         gap_status IS NULL
         OR (gap_status = 'UNKNOWN' AND competition_gap_score IS NULL AND lg_opportunity_score IS NULL)
-        OR (gap_status = 'PROVISIONAL_GAP' AND competition_gap_score IS NOT NULL AND lg_opportunity_score IS NULL)
-        OR (gap_status = 'CONFIRMED' AND competition_gap_score IS NOT NULL AND lg_opportunity_score IS NOT NULL)
+        OR (gap_status = 'PROVISIONAL_GAP' AND competition_gap_score = 100 AND lg_opportunity_score = 100)
+        OR (gap_status = 'CONFIRMED' AND competition_gap_score = 0 AND lg_opportunity_score BETWEEN 0 AND 100)
+    );
+
+-- V9 required the retired F score and its three inputs for READY/O.  Preserve that
+-- contract for legacy rows, while V11 stores public O directly from reviewed evidence.
+ALTER TABLE block_detail_snapshot
+    DROP CONSTRAINT ck_block_detail_snapshot_ready,
+    DROP CONSTRAINT ck_block_detail_snapshot_opportunity_inputs,
+    ADD CONSTRAINT ck_block_detail_snapshot_ready CHECK (
+        status <> 'READY'
+        OR (
+            gap_status IS NULL
+            AND customer_evidence_score IS NOT NULL
+            AND market_score IS NOT NULL
+            AND market_size_relative_score IS NOT NULL
+            AND recent_growth_relative_score IS NOT NULL
+            AND forecast_growth_relative_score IS NOT NULL
+            AND fit_score IS NOT NULL
+            AND technology_fit_score IS NOT NULL
+            AND customer_channel_fit_score IS NOT NULL
+            AND portfolio_fit_score IS NOT NULL
+            AND competition_gap_score IS NOT NULL
+            AND lg_opportunity_score IS NOT NULL
+            AND overall_score IS NOT NULL
+        )
+        OR (
+            gap_status IS NOT NULL
+            AND customer_evidence_score IS NOT NULL
+            AND market_score IS NOT NULL
+            AND lg_opportunity_score IS NOT NULL
+            AND overall_score IS NOT NULL
+        )
+    ),
+    ADD CONSTRAINT ck_block_detail_snapshot_opportunity_inputs CHECK (
+        gap_status IS NOT NULL
+        OR input_bundle_sha256 IS NOT NULL
+        OR (fit_score IS NOT NULL AND competition_gap_score IS NOT NULL)
+        OR lg_opportunity_score IS NULL
     );
 
 CREATE UNIQUE INDEX uq_block_detail_snapshot_block_input_bundle
@@ -41,9 +78,9 @@ CREATE TABLE block_lg_opportunity_observation (
     capability_match BOOLEAN,
     url TEXT NOT NULL,
     retrieved_at TIMESTAMPTZ NOT NULL,
-    document_sha256 VARCHAR(64) NOT NULL,
+    document_sha256 VARCHAR(64),
     review_version VARCHAR(100) NOT NULL,
-    quote TEXT NOT NULL,
+    quote TEXT,
     source_role VARCHAR(20) NOT NULL,
     competitor_slot SMALLINT,
     CONSTRAINT pk_block_lg_opportunity_observation PRIMARY KEY (id),
@@ -54,14 +91,17 @@ CREATE TABLE block_lg_opportunity_observation (
     CONSTRAINT ck_block_lg_opportunity_observation_kind
         CHECK (subject_kind IN ('PRODUCT', 'TECHNOLOGY')),
     CONSTRAINT ck_block_lg_opportunity_observation_status
-        CHECK (observation_status IN ('COMPLETE', 'NOT_FOUND', 'UNAVAILABLE')),
-    CONSTRAINT ck_block_lg_opportunity_observation_match
+        CHECK (observation_status IN ('CONFIRMED', 'UNKNOWN')),
+    CONSTRAINT ck_block_lg_opportunity_observation_review
         CHECK (
-            (observation_status = 'COMPLETE' AND capability_match IS NOT NULL)
-            OR (observation_status <> 'COMPLETE' AND capability_match IS NULL)
+            (observation_status = 'CONFIRMED'
+                AND capability_match IS NOT NULL
+                AND document_sha256 ~ '^[0-9a-f]{64}$'
+                AND quote IS NOT NULL AND btrim(quote) <> '')
+            OR (observation_status = 'UNKNOWN' AND capability_match IS NULL)
         ),
     CONSTRAINT ck_block_lg_opportunity_observation_document_sha256
-        CHECK (document_sha256 ~ '^[0-9a-f]{64}$'),
+        CHECK (document_sha256 IS NULL OR document_sha256 ~ '^[0-9a-f]{64}$'),
     CONSTRAINT ck_block_lg_opportunity_observation_source_role
         CHECK (
             (source_role = 'LG' AND competitor_slot IS NULL)
@@ -91,6 +131,8 @@ CREATE INDEX idx_block_lg_opportunity_internal_check_snapshot
 -- Call before COMMIT after all V11 children have been inserted. PROVISIONAL_GAP and
 -- CONFIRMED require at least one completed LG observation and one completed observation
 -- in each fixed competitor slot. The parent CHECK deliberately remains row-local.
+-- Call before COMMIT after all V11 children have been inserted. This validates the
+-- parent gap/O truth table against reviewed child verdicts, not merely child presence.
 CREATE FUNCTION assert_block_lg_opportunity_provenance_complete() RETURNS void AS $$
 DECLARE
     violations INT;
@@ -99,17 +141,44 @@ BEGIN
     FROM block_detail_snapshot snapshot
     WHERE snapshot.gap_status IN ('PROVISIONAL_GAP', 'CONFIRMED')
       AND (
-          NOT EXISTS (
+          EXISTS (
               SELECT 1 FROM block_lg_opportunity_observation observation
               WHERE observation.snapshot_id = snapshot.id
                 AND observation.source_role = 'LG'
-                AND observation.observation_status = 'COMPLETE'
+                AND observation.observation_status <> 'CONFIRMED'
           )
-          OR (SELECT count(DISTINCT observation.competitor_slot)
-              FROM block_lg_opportunity_observation observation
+          OR NOT EXISTS (
+              SELECT 1 FROM block_lg_opportunity_observation observation
+              WHERE observation.snapshot_id = snapshot.id
+                AND observation.source_role = 'LG'
+                AND observation.observation_status = 'CONFIRMED'
+          )
+          OR (SELECT count(*) FROM block_lg_opportunity_observation observation
               WHERE observation.snapshot_id = snapshot.id
                 AND observation.source_role = 'COMPETITOR'
-                AND observation.observation_status = 'COMPLETE') <> 4
+                AND observation.observation_status = 'CONFIRMED') <> 4
+          OR (
+              snapshot.gap_status = 'PROVISIONAL_GAP'
+              AND (
+                  EXISTS (SELECT 1 FROM block_lg_opportunity_observation observation
+                          WHERE observation.snapshot_id = snapshot.id AND observation.source_role = 'LG'
+                            AND observation.capability_match IS DISTINCT FROM false)
+                  OR EXISTS (SELECT 1 FROM block_lg_opportunity_observation observation
+                             WHERE observation.snapshot_id = snapshot.id AND observation.source_role = 'COMPETITOR'
+                               AND observation.capability_match IS DISTINCT FROM true)
+              )
+          )
+          OR (
+              snapshot.gap_status = 'CONFIRMED'
+              AND snapshot.lg_opportunity_score <> CASE
+                  WHEN EXISTS (SELECT 1 FROM block_lg_opportunity_observation observation
+                               WHERE observation.snapshot_id = snapshot.id AND observation.source_role = 'LG'
+                                 AND observation.capability_match = true) THEN 0
+                  ELSE (SELECT count(*) * 25 FROM block_lg_opportunity_observation observation
+                        WHERE observation.snapshot_id = snapshot.id AND observation.source_role = 'COMPETITOR'
+                          AND observation.capability_match = true)
+              END
+          )
       );
     IF violations > 0 THEN
         RAISE EXCEPTION 'LG 및 경쟁사 4건 근거가 완결되지 않은 V11 기회 스냅샷 %건이 있다', violations;

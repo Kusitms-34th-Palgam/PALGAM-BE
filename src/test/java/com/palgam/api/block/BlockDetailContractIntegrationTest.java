@@ -107,7 +107,9 @@ class BlockDetailContractIntegrationTest {
         insertAxes(latestSnapshotId);
         insertEvidence(latestSnapshotId);
         insertSeries(latestSnapshotId);
-        jdbcTemplate.update("update block_detail_snapshot set gap_status = 'CONFIRMED' where id = ?", latestSnapshotId);
+        jdbcTemplate.update(
+                "update block_detail_snapshot set gap_status = 'CONFIRMED', competition_gap_score = 0, lg_opportunity_score = 0 where id = ?",
+                latestSnapshotId);
         insertV11Observation(latestSnapshotId, "lg-product-1", "LG", null, "PRODUCT", "스타일러");
         jdbcTemplate.update(
                 """
@@ -134,10 +136,10 @@ class BlockDetailContractIntegrationTest {
                 .andExpect(jsonPath("$.data.market.series[0].year").value(2024))
                 .andExpect(jsonPath("$.data.market.series[1].year").value(2025))
                 .andExpect(jsonPath("$.data.market.source.url").value("https://example.com/market"))
-                .andExpect(jsonPath("$.data.lgOpportunity.score").value(64.5))
+                .andExpect(jsonPath("$.data.lgOpportunity.score").value(0))
                 .andExpect(jsonPath("$.data.lgOpportunity.gapStatus").value("CONFIRMED"))
                 .andExpect(jsonPath("$.data.lgOpportunity.relatedProducts[0].name").value("스타일러"))
-                .andExpect(jsonPath("$.data.lgOpportunity.relatedProducts[0].status").value("COMPLETE"))
+                .andExpect(jsonPath("$.data.lgOpportunity.relatedProducts[0].status").value("CONFIRMED"))
                 .andExpect(jsonPath("$.data.lgOpportunity.relatedTechnologies.length()").value(0))
                 .andExpect(jsonPath("$.data.lgOpportunity.internalChecks[0].type").value("competitorComparison"));
     }
@@ -398,44 +400,110 @@ class BlockDetailContractIntegrationTest {
 
     @Test
     @Transactional
-    @DisplayName("V11 UNKNOWN은 legacy와 같이 경쟁 공백과 기회도를 null로 강제한다")
-    void rejectsUnknownGapWithScores() {
+    @DisplayName("V11 UNKNOWN은 경쟁 공백과 공개 O를 null로 강제하고 UNKNOWN 관측 상태를 반환한다")
+    void rejectsUnknownGapWithScores() throws Exception {
         Block block = saveBlock("V11 UNKNOWN 검증 블록");
-        long snapshotId = insertSnapshot(block.getId(), 1, "READY", "70.67", null);
+        long snapshotId = jdbcTemplate.queryForObject(
+                """
+                insert into block_detail_snapshot (
+                    block_id, version, formula_version, dataset_version, status, status_reason,
+                    historical_cagr_note, channels, related_products, related_technologies,
+                    internal_checks, analyzed_at, created_at, updated_at
+                ) values (?, 1, 'detail-v11', 'unknown-fixture', 'PARTIAL', '조사 미완료',
+                    '시장 데이터 미적재', '[]'::jsonb, '[]'::jsonb, '[]'::jsonb, '{}'::jsonb, ?, ?, ?)
+                returning id
+                """, Long.class, block.getId(), Timestamp.from(Instant.now()), Timestamp.from(Instant.now()), Timestamp.from(Instant.now()));
+        jdbcTemplate.update("update block_detail_snapshot set gap_status = 'UNKNOWN' where id = ?", snapshotId);
+        insertV11UnknownObservation(snapshotId, "lg-unknown", "LG", null, "PRODUCT", "확인 중 LG 제품");
+
+        mockMvc.perform(get("/api/blocks/{blockId}", block.getId())
+                        .header(HttpHeaders.AUTHORIZATION, bearer()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.lgOpportunity.gapStatus").value("UNKNOWN"))
+                .andExpect(jsonPath("$.data.lgOpportunity.relatedProducts[0].status").value("UNKNOWN"));
 
         assertThatThrownBy(() -> jdbcTemplate.update(
-                "update block_detail_snapshot set gap_status = 'UNKNOWN' where id = ?", snapshotId))
+                "update block_detail_snapshot set competition_gap_score = 0 where id = ?", snapshotId))
                 .isInstanceOf(DataIntegrityViolationException.class);
     }
 
     @Test
     @Transactional
-    @DisplayName("V11 PROVISIONAL_GAP과 CONFIRMED는 LG 및 고정 경쟁사 4곳 관측을 요구한다")
+    @DisplayName("V11 provenance assertion은 잠정 공백의 정확한 패턴과 CONFIRMED 공개 O를 검증한다")
     void validatesV11GapCoverage() {
         Block block = saveBlock("V11 관측 검증 블록");
         long snapshotId = jdbcTemplate.queryForObject(
                 """
                 insert into block_detail_snapshot (
                     block_id, version, formula_version, dataset_version, status, status_reason,
-                    competition_gap_score, historical_cagr_note, channels, related_products,
+                    competition_gap_score, lg_opportunity_score, gap_status, historical_cagr_note, channels, related_products,
                     related_technologies, internal_checks, analyzed_at, created_at, updated_at
                 ) values (?, 1, 'detail-v11', 'v11-fixture', 'PARTIAL', 'Overall 미산출',
-                    45.00, '시장 데이터 미적재', '[]'::jsonb, '[]'::jsonb, '[]'::jsonb, '{}'::jsonb, ?, ?, ?)
+                    100.00, 100.00, 'PROVISIONAL_GAP', '시장 데이터 미적재', '[]'::jsonb, '[]'::jsonb, '[]'::jsonb, '{}'::jsonb, ?, ?, ?)
                 returning id
                 """, Long.class, block.getId(), Timestamp.from(Instant.now()), Timestamp.from(Instant.now()), Timestamp.from(Instant.now()));
-        jdbcTemplate.update("update block_detail_snapshot set gap_status = 'PROVISIONAL_GAP' where id = ?", snapshotId);
-        insertV11Observation(snapshotId, "lg-1", "LG", null, "PRODUCT", "스타일러");
+        insertV11Observation(snapshotId, "lg-1", "LG", null, "PRODUCT", "스타일러", false);
         for (int slot = 1; slot <= 4; slot++) {
-            insertV11Observation(snapshotId, "competitor-" + slot, "COMPETITOR", slot, "PRODUCT", "경쟁 제품 " + slot);
+            insertV11Observation(snapshotId, "competitor-" + slot, "COMPETITOR", slot, "PRODUCT", "경쟁 제품 " + slot, true);
         }
         jdbcTemplate.queryForObject("select assert_block_lg_opportunity_provenance_complete()", Object.class);
         jdbcTemplate.update(
                 """
-                update block_detail_snapshot set gap_status = 'CONFIRMED', lg_opportunity_score = 30.00,
-                    fit_score = 66.666667, technology_fit_score = 70.00,
-                    customer_channel_fit_score = 70.00, portfolio_fit_score = 60.00
+                update block_detail_snapshot set gap_status = 'CONFIRMED', competition_gap_score = 0, lg_opportunity_score = 100.00
                 where id = ?
                 """, snapshotId);
+        jdbcTemplate.queryForObject("select assert_block_lg_opportunity_provenance_complete()", Object.class);
+        jdbcTemplate.update("update block_detail_snapshot set lg_opportunity_score = 75 where id = ?", snapshotId);
+        assertThatThrownBy(() -> jdbcTemplate.queryForObject(
+                "select assert_block_lg_opportunity_provenance_complete()", Object.class))
+                .isInstanceOf(UncategorizedSQLException.class);
+    }
+
+    @Test
+    @Transactional
+    @DisplayName("V11 READY는 E/M/O/Overall을 요구하지만 retired F 입력은 요구하지 않는다")
+    void acceptsV11ReadyWithoutLegacyFit() {
+        Block block = saveBlock("V11 E M O READY 블록");
+        long snapshotId = jdbcTemplate.queryForObject(
+                """
+                insert into block_detail_snapshot (
+                    block_id, version, formula_version, dataset_version, status,
+                    customer_evidence_score, market_score, market_size_relative_score,
+                    recent_growth_relative_score, forecast_growth_relative_score,
+                    competition_gap_score, lg_opportunity_score, overall_score, gap_status,
+                    historical_cagr_note, channels, related_products, related_technologies,
+                    internal_checks, analyzed_at, created_at, updated_at
+                ) values (?, 1, 'detail-v11', 'v11-emo', 'READY',
+                    60, 75, 75, 75, 75, 0, 0, 45, 'CONFIRMED',
+                    '시장 데이터 미적재', '[]'::jsonb, '[]'::jsonb, '[]'::jsonb, '{}'::jsonb, ?, ?, ?)
+                returning id
+                """, Long.class, block.getId(), Timestamp.from(Instant.now()), Timestamp.from(Instant.now()), Timestamp.from(Instant.now()));
+        assertThat(jdbcTemplate.queryForObject(
+                "select fit_score is null and technology_fit_score is null and customer_channel_fit_score is null and portfolio_fit_score is null from block_detail_snapshot where id = ?",
+                Boolean.class, snapshotId)).isTrue();
+    }
+
+    @Test
+    @Transactional
+    @DisplayName("CONFIRMED는 LG 불일치와 부분 경쟁사 coverage의 공개 O를 그대로 허용한다")
+    void acceptsConfirmedPartialCompetitorCoverage() {
+        Block block = saveBlock("V11 부분 경쟁사 coverage 블록");
+        long snapshotId = jdbcTemplate.queryForObject(
+                """
+                insert into block_detail_snapshot (
+                    block_id, version, formula_version, dataset_version, status, status_reason,
+                    competition_gap_score, lg_opportunity_score, gap_status, historical_cagr_note,
+                    channels, related_products, related_technologies, internal_checks, analyzed_at, created_at, updated_at
+                ) values (?, 1, 'detail-v11', 'v11-partial-coverage', 'PARTIAL', 'Overall 미산출',
+                    0, 50, 'CONFIRMED', '시장 데이터 미적재',
+                    '[]'::jsonb, '[]'::jsonb, '[]'::jsonb, '{}'::jsonb, ?, ?, ?) returning id
+                """, Long.class, block.getId(), Timestamp.from(Instant.now()), Timestamp.from(Instant.now()), Timestamp.from(Instant.now()));
+        insertV11Observation(snapshotId, "lg", "LG", null, "PRODUCT", "LG 제품", false);
+        insertV11Observation(snapshotId, "c1", "COMPETITOR", 1, "PRODUCT", "경쟁사 1", true);
+        insertV11Observation(snapshotId, "c2", "COMPETITOR", 2, "PRODUCT", "경쟁사 2", true);
+        insertV11Observation(snapshotId, "c3", "COMPETITOR", 3, "PRODUCT", "경쟁사 3", false);
+        insertV11Observation(snapshotId, "c4", "COMPETITOR", 4, "PRODUCT", "경쟁사 4", false);
+
         jdbcTemplate.queryForObject("select assert_block_lg_opportunity_provenance_complete()", Object.class);
     }
 
@@ -464,16 +532,33 @@ class BlockDetailContractIntegrationTest {
     }
 
     private void insertV11Observation(long snapshotId, String observationId, String role, Integer slot, String kind, String name) {
+        insertV11Observation(snapshotId, observationId, role, slot, kind, name, true);
+    }
+
+    private void insertV11Observation(long snapshotId, String observationId, String role, Integer slot, String kind, String name, boolean capabilityMatch) {
         jdbcTemplate.update(
                 """
                 insert into block_lg_opportunity_observation (
                     snapshot_id, observation_id, capability_taxonomy, company, subject_kind, name,
                     observation_status, capability_match, url, retrieved_at, document_sha256,
                     review_version, quote, source_role, competitor_slot
-                ) values (?, ?, 'cleaning', ?, ?, ?, 'COMPLETE', true, 'https://example.com/' || ?, ?, ?, 'v1', '원문 인용', ?, ?)
+                ) values (?, ?, 'cleaning', ?, ?, ?, 'CONFIRMED', ?, 'https://example.com/' || ?, ?, ?, 'v1', '원문 인용', ?, ?)
+                """,
+                snapshotId, observationId, role.equals("LG") ? "LG" : "경쟁사", kind, name, capabilityMatch,
+                observationId, Timestamp.from(Instant.now()), "d".repeat(64), role, slot);
+    }
+
+    private void insertV11UnknownObservation(long snapshotId, String observationId, String role, Integer slot, String kind, String name) {
+        jdbcTemplate.update(
+                """
+                insert into block_lg_opportunity_observation (
+                    snapshot_id, observation_id, capability_taxonomy, company, subject_kind, name,
+                    observation_status, capability_match, url, retrieved_at, document_sha256,
+                    review_version, quote, source_role, competitor_slot
+                ) values (?, ?, 'cleaning', ?, ?, ?, 'UNKNOWN', null, 'https://example.com/' || ?, ?, null, 'v1', null, ?, ?)
                 """,
                 snapshotId, observationId, role.equals("LG") ? "LG" : "경쟁사", kind, name, observationId,
-                Timestamp.from(Instant.now()), "d".repeat(64), role, slot);
+                Timestamp.from(Instant.now()), role, slot);
     }
 
     @Test

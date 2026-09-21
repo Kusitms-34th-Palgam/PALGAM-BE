@@ -359,15 +359,17 @@ SELECT verify_block_detail_snapshot_input_bundle(
 |---|---|---|
 | NULL (legacy) | 기존 V9 규칙 | 기존 V9 규칙 |
 | `UNKNOWN` | NULL | NULL |
-| `PROVISIONAL_GAP` | NOT NULL | NULL |
-| `CONFIRMED` | NOT NULL | NOT NULL |
+| `PROVISIONAL_GAP` | 100 | 100 |
+| `CONFIRMED` | 0 | 0/25/50/75/100 |
 
 `block_lg_opportunity_observation`은 `observation_id`(AI가 결정한 문자열)를 포함하고
 `UNIQUE(snapshot_id, observation_id)`를 갖는다. 컬럼은 `capability_taxonomy`, `company`,
-`subject_kind`(`PRODUCT`/`TECHNOLOGY`), `name`, `observation_status`(`COMPLETE`/`NOT_FOUND`/`UNAVAILABLE`),
-nullable `capability_match`, `url`, `retrieved_at`, `document_sha256`, `review_version`, `quote`,
-`source_role`(`LG`/`COMPETITOR`), `competitor_slot`이다. retrieval time은 속성이므로 같은 문서 hash도
-나중 retrieval이면 별도 observation으로 보존할 수 있다. `COMPLETE`만 capability_match를 가진다.
+`subject_kind`(`PRODUCT`/`TECHNOLOGY`), `name`, `observation_status`(`CONFIRMED`/`UNKNOWN`),
+nullable `capability_match`, `url`, `retrieved_at`, nullable `document_sha256`, `review_version`, nullable `quote`,
+`source_role`(`LG`/`COMPETITOR`), `competitor_slot`이다. `CONFIRMED`는 boolean capability match,
+소문자 SHA-256, 비어 있지 않은 quote가 필수이며, `UNKNOWN`은 capability_match가 NULL이고 hash/quote는
+NULL일 수 있다. URL·retrieved_at·source role은 두 상태 모두 보존한다. retrieval time은 속성이므로 같은 문서
+hash도 나중 retrieval이면 별도 observation으로 보존할 수 있다.
 경쟁사 slot은 1~4이고 snapshot별 중복될 수 없다.
 
 `block_lg_opportunity_internal_check`은 `(snapshot_id, check_type)` 유일한 정규화된
@@ -376,13 +378,15 @@ nullable `capability_match`, `url`, `retrieved_at`, `document_sha256`, `review_v
 `related_products`/`related_technologies`/`internal_checks`를 변환하거나 추정하지 않는다.
 
 `PROVISIONAL_GAP`과 `CONFIRMED`의 child coverage는 row-local CHECK가 아닌 아래 transaction assertion이다.
-LG `COMPLETE` 관측 하나와 fixed competitor slot 1~4의 `COMPLETE` 관측이 모두 필요하다.
+둘 다 CONFIRMED LG와 fixed competitor slot 1~4의 CONFIRMED 관측이 모두 필요하다. `PROVISIONAL_GAP`은
+LG match=false와 네 경쟁사 match=true를 정확히 요구하며 gap/O=100이다. `CONFIRMED`는 gap=0이고 LG direct
+match=true면 O=0, 아니면 네 경쟁사 true 개수 × 25와 O가 정확히 일치해야 한다.
 
 ```sql
 SELECT assert_block_lg_opportunity_provenance_complete();
 ```
 
-AI 적재기는 parent 및 모든 V11 자식을 쓴 뒤 COMMIT 직전에 이 함수를 호출한다.
+AI 생성 SQL은 parent 및 모든 V11 자식을 쓴 뒤 COMMIT 직전에 이 함수를 호출한다.
 
 ### 시장 조사 원시 계약 (V10)
 

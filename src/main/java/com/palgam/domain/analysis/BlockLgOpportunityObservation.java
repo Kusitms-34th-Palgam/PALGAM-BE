@@ -56,13 +56,13 @@ public class BlockLgOpportunityObservation {
     @Column(name = "retrieved_at", nullable = false)
     private Instant retrievedAt;
 
-    @Column(name = "document_sha256", length = 64, nullable = false)
+    @Column(name = "document_sha256", length = 64)
     private String documentSha256;
 
     @Column(name = "review_version", length = 100, nullable = false)
     private String reviewVersion;
 
-    @Column(columnDefinition = "text", nullable = false)
+    @Column(columnDefinition = "text")
     private String quote;
 
     @Column(name = "source_role", length = 20, nullable = false)

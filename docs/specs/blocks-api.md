@@ -254,12 +254,12 @@
 ### LG 기회도 provenance API 계약 (V11)
 
 V11 신규 스냅샷의 `lgOpportunity.gapStatus`는 `UNKNOWN`/`PROVISIONAL_GAP`/`CONFIRMED`다.
-`UNKNOWN`은 `competitionGapScore`와 `score`가 모두 `null`이다. `PROVISIONAL_GAP`은 경쟁공백은
-저장했지만 `score`는 `null`이고, `CONFIRMED`는 둘 다 저장한다. Spring은 이 상태나 점수를 계산하지
+`UNKNOWN`은 `competitionGapScore`와 `score`가 모두 `null`, `PROVISIONAL_GAP`은 둘 다 100,
+`CONFIRMED`는 competitionGapScore=0 및 score=0/25/50/75/100이다. Spring은 이 상태나 점수를 계산하지
 않는다. V9/V10 legacy 행은 `gapStatus: null`이고 V11 정규화 자식이 없으므로 아래 세 배열이 빈 배열이다.
 
 - `relatedProducts`, `relatedTechnologies`: 정렬된 `{name, status, url}` 배열이다. 관측의
-  `PRODUCT`/`TECHNOLOGY` 종류와 저장된 원문 상태·URL을 그대로 반환한다.
+  `PRODUCT`/`TECHNOLOGY` 종류와 저장된 `CONFIRMED`/`UNKNOWN` 상태·URL을 그대로 반환한다.
 - `internalChecks`: `{type, status, note}` 배열이다. JSON 객체를 추정하거나 legacy JSONB를 변환하지 않는다.
 - V11 상세 provenance(회사, capability taxonomy, quote, retrieval time, document hash, review version)는
   적재 감사용 DB 계약이며 이 응답에 노출하지 않는다.
