@@ -11,7 +11,6 @@ import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.palgam.TestcontainersConfiguration;
 import com.palgam.domain.collection.Block;
 import com.palgam.domain.collection.BlockRepository;
-import com.palgam.domain.collection.RelationType;
 import com.palgam.domain.common.BusinessDivision;
 import com.palgam.domain.user.RecentBlockViewRepository;
 import com.palgam.domain.user.User;
@@ -513,7 +512,6 @@ class BlockDetailContractIntegrationTest {
                 title,
                 "상세 조회 fixture",
                 BusinessDivision.LIVING_SOLUTION,
-                RelationType.INNOVATION,
                 JsonNodeFactory.instance.arrayNode().add("로봇").add("신발")));
     }
 

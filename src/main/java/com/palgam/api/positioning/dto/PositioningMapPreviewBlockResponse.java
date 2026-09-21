@@ -1,6 +1,6 @@
 package com.palgam.api.positioning.dto;
 
-import com.palgam.domain.collection.RelationType;
+import com.palgam.domain.common.BusinessDivision;
 import io.swagger.v3.oas.annotations.media.Schema;
 import java.math.BigDecimal;
 import java.util.List;
@@ -16,7 +16,7 @@ public record PositioningMapPreviewBlockResponse(
         Long blockId,
         String title,
         List<String> keywords,
-        RelationType relationType,
+        BusinessDivision businessDivision,
         BigDecimal overallScore,
         @Schema(
                 description = "기존 3C market_activity_x를 100으로 나눈 X 좌표. 미산출이면 null.",

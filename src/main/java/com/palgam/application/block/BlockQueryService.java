@@ -11,9 +11,9 @@ import com.palgam.domain.analysis.ScoreStatus;
 import com.palgam.domain.collection.Block;
 import com.palgam.domain.collection.BlockMegaTrend;
 import com.palgam.domain.collection.BlockMegaTrendRepository;
+import com.palgam.domain.collection.BlockBusinessDivisionCount;
 import com.palgam.domain.collection.BlockRepository;
-import com.palgam.domain.collection.BlockRelationTypeCount;
-import com.palgam.domain.collection.RelationType;
+import com.palgam.domain.common.BusinessDivision;
 import com.palgam.domain.user.BlockCommentCount;
 import com.palgam.domain.user.BookmarkRepository;
 import com.palgam.domain.user.CommentRepository;
@@ -41,9 +41,6 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 @Transactional(readOnly = true)
 public class BlockQueryService {
-
-    /** 연관성 미분류 Block을 세는 집계 키. {@code relation_type}에 저장되는 값이 아니다. */
-    private static final String UNCLASSIFIED = "UNCLASSIFIED";
 
     private final BlockRepository blockRepository;
     private final BlockAnalysisRepository blockAnalysisRepository;
@@ -94,33 +91,25 @@ public class BlockQueryService {
     }
 
     /**
-     * 연관성 유형별 Block 수.
+     * 사업부별 Block 수.
      *
-     * <p>0건인 유형도 생략하지 않는다. 배지에서 키가 사라지면 "0건"과 "집계 대상 아님"이
-     * 구분되지 않는다. {@code relationType}이 {@code null}인 Block은 4개 유형 어디에도
-     * 넣지 않고 {@code UNCLASSIFIED}로만 센다.
+     * <p>0건인 사업부도 생략하지 않는다. 배지에서 키가 사라지면 "0건"과 "집계 대상 아님"이
+     * 구분되지 않는다. {@code businessDivision}은 NOT NULL이므로 미분류 집계 키가 없고
+     * {@code counts}의 합은 항상 전체 Block 수와 같다.
      */
-    public BlockCountsResponse countByRelationType() {
-        Map<RelationType, Long> counted = new HashMap<>();
-        long unclassified = 0;
-
-        for (BlockRelationTypeCount row : blockRepository.countGroupByRelationType()) {
-            if (row.relationType() == null) {
-                unclassified += row.count();
-            } else {
-                counted.merge(row.relationType(), row.count(), Long::sum);
-            }
+    public BlockCountsResponse countByBusinessDivision() {
+        Map<BusinessDivision, Long> counted = new HashMap<>();
+        for (BlockBusinessDivisionCount row : blockRepository.countGroupByBusinessDivision()) {
+            counted.merge(row.businessDivision(), row.count(), Long::sum);
         }
 
-        List<BlockCountsResponse.RelationTypeCount> counts = new ArrayList<>();
+        List<BlockCountsResponse.BusinessDivisionCount> counts = new ArrayList<>();
         long total = 0;
-        for (RelationType relationType : RelationType.values()) {
-            long count = counted.getOrDefault(relationType, 0L);
-            counts.add(new BlockCountsResponse.RelationTypeCount(relationType.name(), count));
+        for (BusinessDivision businessDivision : BusinessDivision.values()) {
+            long count = counted.getOrDefault(businessDivision, 0L);
+            counts.add(new BlockCountsResponse.BusinessDivisionCount(businessDivision, count));
             total += count;
         }
-        counts.add(new BlockCountsResponse.RelationTypeCount(UNCLASSIFIED, unclassified));
-        total += unclassified;
 
         return new BlockCountsResponse(total, counts);
     }
@@ -139,7 +128,6 @@ public class BlockQueryService {
                 block.getSummary(),
                 block.getBusinessDivision(),
                 megaTrends,
-                block.getRelationType(),
                 toKeywords(block.getKeywords()),
                 overallScore,
                 coverage,
