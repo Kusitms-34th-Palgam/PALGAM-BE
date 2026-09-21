@@ -4,6 +4,7 @@ import java.util.List;
 
 public record BookmarkListResponse(
         List<BookmarkItemResponse> items,
-        long totalCount
+        long totalCount,
+        String assessmentNotice
 ) {
 }

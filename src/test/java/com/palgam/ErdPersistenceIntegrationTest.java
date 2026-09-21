@@ -7,7 +7,6 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.palgam.domain.collection.Block;
-import com.palgam.domain.collection.RelationType;
 import com.palgam.domain.common.BusinessDivision;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
@@ -90,7 +89,6 @@ class ErdPersistenceIntegrationTest {
                 "JPA persistence contract",
                 "representative block",
                 BusinessDivision.LIVING_SOLUTION,
-                RelationType.INNOVATION,
                 keywords
         );
 
@@ -109,7 +107,6 @@ class ErdPersistenceIntegrationTest {
         Block reloaded = entityManager.find(Block.class, persistedId);
         assertThat(reloaded).isNotNull();
         assertThat(reloaded.getKeywords()).isEqualTo(keywords);
-        assertThat(reloaded.getRelationType()).isEqualTo(RelationType.INNOVATION);
 
         JsonNode storedKeywords = jdbcTemplate.queryForObject(
                 "select keywords from block where id = ?",
@@ -128,7 +125,7 @@ class ErdPersistenceIntegrationTest {
 
     @Test
     @Transactional
-    @DisplayName("Block의 허용되지 않은 relation_type은 DB CHECK 제약으로 거부된다")
+    @DisplayName("Python 소유 relation_type 컬럼은 응답 계약에서 빠졌어도 DB CHECK 제약을 유지한다")
     void rejectsUnknownBlockRelationType() {
         assertThatThrownBy(() -> jdbcTemplate.update(
                 """

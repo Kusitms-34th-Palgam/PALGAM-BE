@@ -10,7 +10,7 @@
 - `overallScore`는 Block의 **최신 `version`** `block_analysis` 값이다. 분석 이력이 없으면 `null`이며 `scoreStatus`가 `PENDING`이다.
 - **`overallScore`가 `0.00`인 것과 `null`인 것은 다르다.** `0.00`은 측정된 값이고 `null`만 미산출이다. `score == null || score == 0` 같은 falsy 검사로 묶지 않는다.
 - 점수는 **측정된 축만으로 계산한 부분 점수일 수 있다.** `coverage`가 계산에 포함된 축 가중치의 합(0.00~1.00)이며, `scoreStatus`가 이를 `PARTIAL`/`SCORED`로 구분한다.
-- `relationType`이 `null`인 Block은 미분류다. 목록에서는 `null`로 내려가고, 개수 집계에서는 `UNCLASSIFIED`로 센다.
+- 응답 계약은 사업부(`businessDivision`) 기준이다. `relationType`은 어느 응답에도 내려가지 않는다. `block.relation_type` 컬럼은 Python 파이프라인 소유로 남아 있지만 Spring은 읽지 않는다.
 - `bookmarked`, `commentCount`는 로그인 사용자 기준이다. 소유자 판단은 인증 컨텍스트로 하며 요청에서 `userId`를 받지 않는다.
 - 존재하는 Block의 상세 조회가 200으로 완료되면 로그인 사용자와 Block 조합의 `recent_block_view`를 기록한다. 같은 조합을 다시 조회하면 행을 늘리지 않고 `viewedAt`만 최신 시각으로 갱신한다.
 - 목록·개수 조회와 실패한 상세 조회는 최근 본 기록을 남기지 않는다. 최근 본의 보관 기간과 표시 개수는 `recent-signals` 기능에서 별도로 정한다.
@@ -64,7 +64,6 @@
 | items[].megaTrends | `MegaTrend[]` | 연결된 메가 트렌드 목록. 0~2개 |
 | items[].megaTrends[].code | `string` | 메가 트렌드 코드 |
 | items[].megaTrends[].name | `string` | 메가 트렌드명 |
-| items[].relationType | `string \| null` | 연관성 유형. 미분류면 `null` |
 | items[].keywords | `string[]` | 키워드 목록 |
 | items[].overallScore | `number \| null` | 최신 분석의 종합 점수. `0`~`100`. 미산출이면 `null` |
 | items[].coverage | `number \| null` | 점수 계산에 포함된 축 가중치의 합. `0.00`~`1.00`. 점수가 `null`이면 `null` |
@@ -92,7 +91,6 @@
           "megaTrends": [
             { "code": "SMART_HOME", "name": "스마트홈·자동화" }
           ],
-          "relationType": "INNOVATION",
           "keywords": ["로봇청소기", "로봇팔", "Saros Z70"],
           "overallScore": 54.76,
           "coverage": 0.7,
@@ -107,7 +105,6 @@
           "summary": "아직 분석 결과가 저장되지 않았습니다.",
           "businessDivision": "LIVING_SOLUTION",
           "megaTrends": [],
-          "relationType": null,
           "keywords": ["분석 대기"],
           "overallScore": null,
           "coverage": null,
@@ -127,12 +124,12 @@
 
 ---
 
-## 2. 연관성 유형별 블록 개수 조회
+## 2. 사업부별 블록 개수 조회
 
 ### 1. API 설명
 
 - **GET** `/api/blocks/counts`
-- LG 연관성 유형별 블록 수를 조회한다. 아직 연관성 유형이 정해지지 않은 블록은 `UNCLASSIFIED`로 집계한다.
+- 사업부별 블록 수를 조회한다. `business_division`은 NOT NULL이므로 미분류 집계 키가 없고 `counts`의 합은 `totalCount`와 같다.
 
 ### 2. Query Params
 
@@ -163,9 +160,9 @@
 | 필드명 | 타입 | 설명 |
 | --- | --- | --- |
 | totalCount | `number` | 전체 블록 수 |
-| counts | `RelationTypeCount[]` | 연관성 유형별 블록 수 |
-| counts[].relationType | `string` | `FUTURE` / `INNOVATION` / `STABLE` / `EXPANSION` / `UNCLASSIFIED` |
-| counts[].count | `number` | 해당 유형의 블록 수 |
+| counts | `BusinessDivisionCount[]` | 사업부별 블록 수. 항상 4개 |
+| counts[].businessDivision | `string` | `LIVING_SOLUTION` / `KITCHEN_SOLUTION` / `BUILTIN_COOKING` / `COMPONENT_SOLUTION` |
+| counts[].count | `number` | 해당 사업부의 블록 수 |
 
 - mock data
 
@@ -175,11 +172,10 @@
     "data": {
       "totalCount": 45,
       "counts": [
-        { "relationType": "FUTURE", "count": 8 },
-        { "relationType": "INNOVATION", "count": 12 },
-        { "relationType": "STABLE", "count": 10 },
-        { "relationType": "EXPANSION", "count": 9 },
-        { "relationType": "UNCLASSIFIED", "count": 6 }
+        { "businessDivision": "LIVING_SOLUTION", "count": 18 },
+        { "businessDivision": "KITCHEN_SOLUTION", "count": 12 },
+        { "businessDivision": "BUILTIN_COOKING", "count": 9 },
+        { "businessDivision": "COMPONENT_SOLUTION", "count": 6 }
       ]
     }
   }
@@ -405,10 +401,10 @@ Python이 이 값을 산출해 저장하고 Spring은 그대로 반환한다. �
 | `scoreStatus = PARTIAL` | 점수가 있고 `coverage < 1.00`. 일부 축만 측정한 부분 점수다 |
 | `scoreStatus = SCORED` | 점수가 있고 `coverage = 1.00`. 5축이 모두 측정됨 |
 | `coverage` | 점수 계산에 포함된 축 가중치의 합. 미측정 축은 0으로 치환하지 않고 분자·분모 양쪽에서 제외한다 |
-| `relationType = null` | 연관성 미분류. 개수 조회에서는 `UNCLASSIFIED`로 집계한다 |
+| `businessDivision` | Block의 사업부. NOT NULL이므로 미분류가 없다 |
 | `axes[].score = null` | 근거 부족. 그 이유는 `status`가 구분한다 |
 | `totalCount` (목록) | 전체 블록 수. 현재 페이지 건수가 아니다 |
-| `totalCount` (개수 조회) | `UNCLASSIFIED`를 포함한 전체 블록 수. `counts`의 합과 같다 |
+| `totalCount` (개수 조회) | 전체 블록 수. `counts`의 합과 같다 |
 
 ### `businessDivision` 코드
 
@@ -466,7 +462,7 @@ PALGAM-AI 파이프라인과 아래를 확정했다. 변경하려면 양쪽 합�
 - `overallScore`는 `0`~`100`이며 측정된 축만으로 계산한다. `0.00`은 측정값이고 `null`만 미산출이다.
 - `business_division`은 `LIVING_SOLUTION`/`KITCHEN_SOLUTION`/`BUILTIN_COOKING`/`COMPONENT_SOLUTION` 4종이다.
 - 현재 적재 SQL은 Block 17건을 모두 저장한다. 3C 좌표에서만 제외되는 `NOT_COMPARABLE` 시드 3건도 발굴 후보로 노출하기 위해 `LIVING_SOLUTION`으로 저장하며, 최신 분석은 `overallScore: null`, `coverage: null`, 5축 `UNASSESSED`다.
-- `relation_type`은 현재 파이프라인이 전부 `NULL`로 저장한다. 개수 조회는 당분간 전부 `UNCLASSIFIED`로 나온다.
+- `relation_type`은 현재 파이프라인이 전부 `NULL`로 저장하며 Spring 응답 계약에서는 사용하지 않는다.
 - 분석 `version`은 산식 버전과 1:1이며 현재 `4`다. 조회는 항상 최신 `version`을 쓴다.
 
 ## 확정 필요
@@ -482,8 +478,8 @@ PALGAM-AI 파이프라인과 아래를 확정했다. 변경하려면 양쪽 합�
 - [ ] 분석이 없는 블록은 `scoreStatus: "PENDING"`, `overallScore: null`로 반환된다.
 - [ ] `overallScore`가 `0.00`인 블록이 `PENDING`이 아니라 점수 있는 상태로 반환된다.
 - [ ] `coverage < 1.00`이면 `PARTIAL`, `= 1.00`이면 `SCORED`로 반환된다.
-- [ ] `GET /api/blocks/counts`가 5개 유형을 모두 반환하고, 0건 유형도 생략하지 않으며, `counts`의 합이 `totalCount`와 같다.
-- [ ] `relationType`이 `null`인 블록이 `UNCLASSIFIED`로만 집계된다.
+- [ ] `GET /api/blocks/counts`가 4개 사업부를 모두 반환하고, 0건 사업부도 생략하지 않으며, `counts`의 합이 `totalCount`와 같다.
+- [ ] 목록·개수 응답 어느 곳에도 `relationType`이 나타나지 않는다.
 - [ ] `GET /api/blocks/{blockId}`가 최신 고객 근거·시장·LG 기회도를 한 번에 반환한다.
 - [ ] 시장 조사 범위(`direct`/`adjacent`/`unresolved`)와 조사 상태(`complete`/`partial`/`failed`)가 상세 점수 상태와 분리되어 반환된다.
 - [ ] `growthRateChangePp`와 성장 추이·표시 문구는 BE가 계산하고, 원시 성장값이 하나라도 없으면 0 또는 forecast 값으로 대치하지 않는다.

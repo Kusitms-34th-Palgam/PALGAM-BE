@@ -64,14 +64,14 @@ public class BlockController {
 
     @GetMapping("/counts")
     @Operation(
-            summary = "연관성 유형별 블록 개수 조회",
+            summary = "사업부별 블록 개수 조회",
             description = """
-                    LG 연관성 유형별 블록 수를 반환한다. 0건인 유형도 생략하지 않는다.
-                    연관성이 정해지지 않은 블록은 UNCLASSIFIED로만 집계한다.
+                    사업부별 블록 수를 반환한다. 0건인 사업부도 생략하지 않는다.
+                    businessDivision은 NOT NULL이므로 미분류 집계 키가 없고 counts의 합은 totalCount와 같다.
                     """)
     @SecurityRequirement(name = "bearerAuth")
     public ApiResponse<BlockCountsResponse> countBlocks() {
-        return ApiResponse.ok(blockQueryService.countByRelationType());
+        return ApiResponse.ok(blockQueryService.countByBusinessDivision());
     }
 
     @GetMapping("/{blockId}")

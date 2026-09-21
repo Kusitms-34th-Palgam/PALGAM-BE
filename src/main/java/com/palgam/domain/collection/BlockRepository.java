@@ -42,19 +42,19 @@ public interface BlockRepository extends JpaRepository<Block, Long> {
     Page<Block> findAllOrderByLatestOverallScoreDesc(@Param("keyword") String keyword, Pageable pageable);
 
     /**
-     * 연관성 유형별 Block 수. 해당 Block이 하나도 없는 유형은 행 자체가 나오지 않으므로
-     * 0건 유형을 생략하지 않으려면 호출 측에서 채워야 한다.
+     * 사업부별 Block 수. 해당 Block이 하나도 없는 사업부는 행 자체가 나오지 않으므로
+     * 0건 사업부를 생략하지 않으려면 호출 측에서 채워야 한다.
      */
     @Query("""
-            select new com.palgam.domain.collection.BlockRelationTypeCount(b.relationType, count(b))
+            select new com.palgam.domain.collection.BlockBusinessDivisionCount(b.businessDivision, count(b))
             from Block b
-            group by b.relationType
+            group by b.businessDivision
             """)
-    List<BlockRelationTypeCount> countGroupByRelationType();
+    List<BlockBusinessDivisionCount> countGroupByBusinessDivision();
 
     /**
      * 대시보드 급상승 추이 집계용. {@code [start, end)} 구간에 생성된 Block 전부가 대상이다
-     * — {@code businessDivision}은 NOT NULL이라 relationType과 달리 미분류가 없다.
+     * — {@code businessDivision}은 NOT NULL이라 미분류 Block이 없다.
      * 기간(주/일) 버킷 나누기와 라벨 계산은 호출 측에서 한다.
      */
     @Query("""
@@ -71,7 +71,7 @@ public interface BlockRepository extends JpaRepository<Block, Long> {
      * {@code businessDivision}이 {@code null}이면 전체 사업부를 대상으로 한다.
      */
     @Query("""
-            select new com.palgam.domain.collection.BlockTopSignalRow(b.id, b.title, b.relationType, ba.overallScore)
+            select new com.palgam.domain.collection.BlockTopSignalRow(b.id, b.title, b.businessDivision, ba.overallScore)
             from Block b
             join BlockAnalysis ba on ba.block = b
               and ba.version = (

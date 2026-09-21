@@ -31,10 +31,6 @@ public class Block extends BaseEntity {
     @Column(name = "business_division", length = 30, nullable = false)
     private BusinessDivision businessDivision;
 
-    @Enumerated(EnumType.STRING)
-    @Column(name = "relation_type", length = 20)
-    private RelationType relationType;
-
     @JdbcTypeCode(SqlTypes.JSON)
     @Column(name = "keywords", columnDefinition = "jsonb", nullable = false)
     private JsonNode keywords = JsonNodeFactory.instance.arrayNode();
@@ -43,13 +39,11 @@ public class Block extends BaseEntity {
             String title,
             String summary,
             BusinessDivision businessDivision,
-            RelationType relationType,
             JsonNode keywords
     ) {
         this.title = title;
         this.summary = summary;
         this.businessDivision = businessDivision;
-        this.relationType = relationType;
         this.keywords = keywords == null ? JsonNodeFactory.instance.arrayNode() : keywords;
     }
 }
