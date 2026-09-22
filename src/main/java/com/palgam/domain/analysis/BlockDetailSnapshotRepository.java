@@ -16,6 +16,11 @@ public interface BlockDetailSnapshotRepository extends JpaRepository<BlockDetail
                   select max(latest.version) from BlockDetailSnapshot latest
                   where latest.block.id = snapshot.block.id
               )
+              and snapshot.id = (
+                  select max(latestById.id) from BlockDetailSnapshot latestById
+                  where latestById.block.id = snapshot.block.id
+                    and latestById.version = snapshot.version
+              )
             """)
     List<BlockDetailSnapshot> findLatestByBlockIds(@Param("blockIds") Collection<Long> blockIds);
 
@@ -25,6 +30,11 @@ public interface BlockDetailSnapshotRepository extends JpaRepository<BlockDetail
               and snapshot.version = (
                   select max(latest.version) from BlockDetailSnapshot latest
                   where latest.block.id = :blockId
+              )
+              and snapshot.id = (
+                  select max(latestById.id) from BlockDetailSnapshot latestById
+                  where latestById.block.id = :blockId
+                    and latestById.version = snapshot.version
               )
             """)
     Optional<BlockDetailSnapshot> findLatestByBlockId(@Param("blockId") Long blockId);

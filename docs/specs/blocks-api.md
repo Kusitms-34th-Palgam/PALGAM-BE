@@ -233,9 +233,9 @@
 포지셔닝 맵의 X/Y 축이 아니다. 포지셔닝 좌표는 기존 전용 API 계약을 그대로 유지한다.
 
 - 미리보기·저장 맵 응답 필드는 계속 `relativeX`, `relativeY`다.
-- `relativeX = competitive_positioning_coordinate.market_activity_x / 100`
-- `relativeY = competitive_positioning_coordinate.lg_deficit_y / 100`
-- 선택 Block 집합으로 재정규화하지 않으며 신규 상세 Overall을 좌표 계산에 사용하지 않는다.
+- `relativeX = 최신 block_detail_snapshot.market_score / 100`
+- `relativeY = 최신 block_detail_snapshot.lg_opportunity_score / 100`
+- 선택 Block 집합으로 재정규화하지 않으며 상세 Overall과 5축 점수를 좌표 계산에 사용하지 않는다.
 - 저장 맵 상세는 `positioning_map_block.relative_x/relative_y`에 저장된 당시 값을 그대로 반환한다.
 
 정확한 좌표 상태·null 정책은 `docs/specs/positioning-maps-api.md`를 따른다.

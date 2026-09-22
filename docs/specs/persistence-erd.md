@@ -317,7 +317,7 @@ Python은 고정된 `MegaTrend.code` 목록을 AI 입력에 포함하고, 최대
 
 `block_detail_snapshot`은 고객 근거(E5), 시장(M), fit(F), 경쟁공백, LG 기회도(O), 신규 Overall을 버전별로 저장한다. `block_analysis.overall_score`는 기존 5축 조사 우선순위 점수이므로 재사용하거나 덮어쓰지 않는다. 최신 상세는 Block별 가장 큰 `version` 한 건이다.
 
-상세 응답의 `businessType`은 신규 스냅샷 컬럼이 아니라 기존 `block.business_division`을 그대로 읽는다. 따라서 리빙솔루션 코드는 기존과 동일한 `LIVING_SOLUTION`이며 `LIVING` 같은 별도 축약값을 만들지 않는다. 또한 신규 상세 Overall은 `competitive_positioning_coordinate.market_activity_x/lg_deficit_y` 또는 `positioning_map_block.relative_x/relative_y`를 변경하거나 대체하지 않는다. 포지셔닝맵은 기존 좌표 스냅샷 계약을 계속 사용한다.
+상세 응답의 `businessType`은 신규 스냅샷 컬럼이 아니라 기존 `block.business_division`을 그대로 읽는다. 따라서 리빙솔루션 코드는 기존과 동일한 `LIVING_SOLUTION`이며 `LIVING` 같은 별도 축약값을 만들지 않는다. 포지셔닝 맵 미리보기 좌표는 최신 상세 스냅샷의 `market_score`(X)와 `lg_opportunity_score`(Y)를 100으로 나눠 산출한다. 상세 `overall_score`와 5축 점수는 좌표에 쓰지 않는다. 저장 맵은 저장 시점 좌표를 `positioning_map_block.relative_x/relative_y`에 그대로 보존하며 재산출해도 바뀌지 않는다.
 
 - `block_customer_evidence_axis`: 스냅샷별 고객 근거 5축과 표시 순서를 정규화한다.
 - `block_customer_evidence`: 제목·날짜·요약·원본 URL과 AI가 판정한 출처 유형·역할·채널·canonical 중복 키를 보존한다. URL digest는 중복 인덱스에만 쓴다.
