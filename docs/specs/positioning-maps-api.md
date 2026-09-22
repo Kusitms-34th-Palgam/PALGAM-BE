@@ -261,11 +261,14 @@ X와 Y는 이미 0~100으로 산출된 **절대 점수**다. 선택한 Block 집
 | maps | `PositioningMapSummary[]` | 저장한 맵 목록. 없으면 빈 배열 |
 | maps[].id | `number` | 맵 ID |
 | maps[].name | `string` | 맵 이름 |
-| maps[].blockCount | `number` | 포함 Block 수 |
+| maps[].blockCount | `number` | 포함 Block 수. `divisionCounts`의 합과 같다 |
+| maps[].divisionCounts | `object` | 사업부별 포함 Block 수. 사업부 4종을 모두 포함하며 해당 Block이 없으면 `0`이다 |
 | maps[].createdAt | `string` | 생성 시각. ISO-8601 UTC |
 | maps[].updatedAt | `string` | 수정 시각. ISO-8601 UTC |
 
 정렬은 `updatedAt` **내림차순**이며, 같은 시각은 `id` 내림차순으로 고정한다.
+
+`divisionCounts`의 키는 `LIVING_SOLUTION`, `KITCHEN_SOLUTION`, `BUILTIN_COOKING`, `COMPONENT_SOLUTION` 네 개로 고정한다. 값이 `0`인 사업부를 응답에서 뺀다면 화면이 "포함된 Block이 없다"와 "서버가 알려 주지 않았다"를 구분할 수 없다. 사업부 값은 저장 당시가 아니라 Block의 **현재** `business_division`이다.
 
 - mock data
 
@@ -278,6 +281,12 @@ X와 Y는 이미 0~100으로 산출된 **절대 점수**다. 선택한 Block 집
           "id": 31,
           "name": "9월 신사업 후보",
           "blockCount": 2,
+          "divisionCounts": {
+            "LIVING_SOLUTION": 1,
+            "KITCHEN_SOLUTION": 1,
+            "BUILTIN_COOKING": 0,
+            "COMPONENT_SOLUTION": 0
+          },
           "createdAt": "2026-09-14T03:30:00Z",
           "updatedAt": "2026-09-14T03:30:00Z"
         }

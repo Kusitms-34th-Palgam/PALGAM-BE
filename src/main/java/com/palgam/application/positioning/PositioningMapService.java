@@ -16,10 +16,11 @@ import com.palgam.domain.analysis.BlockDetailSnapshot;
 import com.palgam.domain.analysis.BlockDetailSnapshotRepository;
 import com.palgam.domain.collection.Block;
 import com.palgam.domain.collection.BlockRepository;
+import com.palgam.domain.common.BusinessDivision;
 import com.palgam.domain.user.PositioningMap;
 import com.palgam.domain.user.PositioningMapBlock;
-import com.palgam.domain.user.PositioningMapBlockCount;
 import com.palgam.domain.user.PositioningMapBlockRepository;
+import com.palgam.domain.user.PositioningMapDivisionCount;
 import com.palgam.domain.user.PositioningMapRepository;
 import com.palgam.domain.user.User;
 import com.palgam.domain.user.UserRepository;
@@ -32,6 +33,7 @@ import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.EnumMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -165,19 +167,36 @@ public class PositioningMapService {
             return new PositioningMapListResponse(List.of());
         }
 
-        Map<Long, Long> blockCounts = positioningMapBlockRepository
-                .countByPositioningMapIds(maps.stream().map(PositioningMap::getId).toList())
-                .stream()
-                .collect(Collectors.toMap(PositioningMapBlockCount::mapId, PositioningMapBlockCount::count));
+        Map<Long, Map<BusinessDivision, Long>> divisionCounts = new LinkedHashMap<>();
+        for (PositioningMapDivisionCount count : positioningMapBlockRepository
+                .countByPositioningMapIdsGroupedByDivision(maps.stream().map(PositioningMap::getId).toList())) {
+            divisionCounts
+                    .computeIfAbsent(count.mapId(), mapId -> emptyDivisionCounts())
+                    .put(count.businessDivision(), count.count());
+        }
 
         return new PositioningMapListResponse(maps.stream()
-                .map(map -> new PositioningMapSummaryResponse(
-                        map.getId(),
-                        map.getName(),
-                        blockCounts.getOrDefault(map.getId(), 0L),
-                        map.getCreatedAt(),
-                        map.getUpdatedAt()))
+                .map(map -> {
+                    Map<BusinessDivision, Long> counts =
+                            divisionCounts.getOrDefault(map.getId(), emptyDivisionCounts());
+                    return new PositioningMapSummaryResponse(
+                            map.getId(),
+                            map.getName(),
+                            counts.values().stream().mapToLong(Long::longValue).sum(),
+                            counts,
+                            map.getCreatedAt(),
+                            map.getUpdatedAt());
+                })
                 .toList());
+    }
+
+    /** 사업부 4종을 모두 가진 초기 집계. 미포함 사업부도 {@code 0}으로 내려준다. */
+    private static Map<BusinessDivision, Long> emptyDivisionCounts() {
+        Map<BusinessDivision, Long> counts = new EnumMap<>(BusinessDivision.class);
+        for (BusinessDivision division : BusinessDivision.values()) {
+            counts.put(division, 0L);
+        }
+        return counts;
     }
 
     /** 상세. 좌표는 저장 당시 값이며 재계산하지 않는다. */

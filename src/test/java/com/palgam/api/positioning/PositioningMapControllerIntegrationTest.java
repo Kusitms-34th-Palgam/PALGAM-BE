@@ -301,6 +301,28 @@ class PositioningMapControllerIntegrationTest {
 
     @Test
     @Transactional
+    @DisplayName("목록은 사업부 4종을 모두 포함한 divisionCounts를 반환하고 합이 blockCount다")
+    void listReturnsDivisionCounts() throws Exception {
+        Block living = saveBlock("리빙 블록", BusinessDivision.LIVING_SOLUTION);
+        Block livingSecond = saveBlock("리빙 블록 2", BusinessDivision.LIVING_SOLUTION);
+        Block kitchen = saveBlock("키친 블록", BusinessDivision.KITCHEN_SOLUTION);
+        insertDetailSnapshot(living.getId(), 1, "100.00", "39.45");
+        insertDetailSnapshot(livingSecond.getId(), 1, "84.68", "0.00");
+        insertDetailSnapshot(kitchen.getId(), 1, "20.00", "80.00");
+        createMap("사업부 집계 맵", living.getId(), livingSecond.getId(), kitchen.getId());
+
+        mockMvc.perform(get("/api/positioning-maps").header(HttpHeaders.AUTHORIZATION, bearer()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.maps[0].blockCount").value(3))
+                .andExpect(jsonPath("$.data.maps[0].divisionCounts.LIVING_SOLUTION").value(2))
+                .andExpect(jsonPath("$.data.maps[0].divisionCounts.KITCHEN_SOLUTION").value(1))
+                // 포함되지 않은 사업부도 0으로 내려준다. 키가 빠지면 화면이 0과 미지를 구분할 수 없다.
+                .andExpect(jsonPath("$.data.maps[0].divisionCounts.BUILTIN_COOKING").value(0))
+                .andExpect(jsonPath("$.data.maps[0].divisionCounts.COMPONENT_SOLUTION").value(0));
+    }
+
+    @Test
+    @Transactional
     @DisplayName("이름 수정은 공백뿐이면 400이고 성공하면 이름이 바뀐다")
     void renamesMap() throws Exception {
         long mapId = createMapWithCoordinates("이름 수정 맵");
@@ -395,15 +417,18 @@ class PositioningMapControllerIntegrationTest {
     }
 
     private long createMap(String name, Long... blockIds) throws Exception {
-        String response = mockMvc.perform(post("/api/positioning-maps")
+        StringBuilder ids = new StringBuilder();
+        for (int index = 0; index < blockIds.length; index++) {
+            if (index > 0) {
+                ids.append(", ");
+            }
+            ids.append(blockIds[index]);
+        }
+        mockMvc.perform(post("/api/positioning-maps")
                         .header(HttpHeaders.AUTHORIZATION, bearer())
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"name\": \"%s\", \"blockIds\": [%d, %d]}"
-                                .formatted(name, blockIds[0], blockIds[1])))
-                .andExpect(status().isOk())
-                .andReturn()
-                .getResponse()
-                .getContentAsString();
+                        .content("{\"name\": \"%s\", \"blockIds\": [%s]}".formatted(name, ids)))
+                .andExpect(status().isOk());
         return jdbcTemplate.queryForObject(
                 "select id from positioning_map where name = ? order by id desc limit 1", Long.class, name);
     }
@@ -483,10 +508,14 @@ class PositioningMapControllerIntegrationTest {
     }
 
     private Block saveBlock(String title) {
+        return saveBlock(title, BusinessDivision.LIVING_SOLUTION);
+    }
+
+    private Block saveBlock(String title, BusinessDivision businessDivision) {
         return blockRepository.save(new Block(
                 title,
                 "포지셔닝 맵 fixture",
-                BusinessDivision.LIVING_SOLUTION,
+                businessDivision,
                 JsonNodeFactory.instance.arrayNode().add("키워드")));
     }
 
