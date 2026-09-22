@@ -3,8 +3,6 @@ package com.palgam.application.bookmark;
 import com.palgam.api.bookmark.dto.BookmarkItemResponse;
 import com.palgam.api.bookmark.dto.BookmarkListResponse;
 import com.palgam.application.block.JsonNodes;
-import com.palgam.domain.analysis.BlockAnalysis;
-import com.palgam.domain.analysis.BlockAnalysisRepository;
 import com.palgam.domain.analysis.BlockDetailSnapshot;
 import com.palgam.domain.analysis.BlockDetailSnapshotRepository;
 import com.palgam.domain.analysis.BlockDetailStatus;
@@ -30,16 +28,13 @@ public class BookmarkService {
 
     private final BookmarkRepository bookmarkRepository;
     private final BlockRepository blockRepository;
-    private final BlockAnalysisRepository blockAnalysisRepository;
     private final BlockDetailSnapshotRepository blockDetailSnapshotRepository;
 
     public BookmarkService(BookmarkRepository bookmarkRepository,
                            BlockRepository blockRepository,
-                           BlockAnalysisRepository blockAnalysisRepository,
                            BlockDetailSnapshotRepository blockDetailSnapshotRepository) {
         this.bookmarkRepository = bookmarkRepository;
         this.blockRepository = blockRepository;
-        this.blockAnalysisRepository = blockAnalysisRepository;
         this.blockDetailSnapshotRepository = blockDetailSnapshotRepository;
     }
 
@@ -65,34 +60,25 @@ public class BookmarkService {
         List<Block> blocks = bookmarkRepository.searchBookmarkedBlocks(userId, keyword);
         List<Long> blockIds = blocks.stream().map(Block::getId).toList();
 
-        Map<Long, BlockAnalysis> latestAnalyses = blockIds.isEmpty()
-                ? Map.of()
-                : blockAnalysisRepository.findLatestByBlockIds(blockIds).stream()
-                        .collect(Collectors.toMap(analysis -> analysis.getBlock().getId(), Function.identity()));
         Map<Long, BlockDetailSnapshot> latestSnapshots = blockIds.isEmpty()
                 ? Map.of()
                 : blockDetailSnapshotRepository.findLatestByBlockIds(blockIds).stream()
                         .collect(Collectors.toMap(snapshot -> snapshot.getBlock().getId(), Function.identity()));
 
         List<BookmarkItemResponse> items = blocks.stream()
-                .map(block -> toItem(
-                        block,
-                        latestAnalyses.get(block.getId()),
-                        latestSnapshots.get(block.getId())))
+                .map(block -> toItem(block, latestSnapshots.get(block.getId())))
                 .toList();
 
         return new BookmarkListResponse(items, items.size());
     }
 
-    private BookmarkItemResponse toItem(Block block,
-                                        BlockAnalysis analysis,
-                                        BlockDetailSnapshot snapshot) {
+    private BookmarkItemResponse toItem(Block block, BlockDetailSnapshot snapshot) {
         return new BookmarkItemResponse(
                 block.getId(),
                 block.getTitle(),
                 block.getBusinessDivision(),
                 JsonNodes.toStringList(block.getKeywords()),
-                analysis == null ? null : analysis.getOverallScore(),
+                snapshot == null ? null : snapshot.getOverallScore(),
                 assessmentNotice(snapshot));
     }
 

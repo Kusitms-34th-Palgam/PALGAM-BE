@@ -3,8 +3,8 @@ package com.palgam.application.user;
 import com.palgam.api.user.dto.RecentSignalResponse;
 import com.palgam.api.user.dto.UserMeResponse;
 import com.palgam.application.block.JsonNodes;
-import com.palgam.domain.analysis.BlockAnalysis;
-import com.palgam.domain.analysis.BlockAnalysisRepository;
+import com.palgam.domain.analysis.BlockDetailSnapshot;
+import com.palgam.domain.analysis.BlockDetailSnapshotRepository;
 import com.palgam.domain.collection.Block;
 import com.palgam.domain.collection.BlockRepository;
 import com.palgam.domain.common.BusinessDivision;
@@ -32,18 +32,18 @@ public class UserQueryService {
     private final UserRepository userRepository;
     private final RecentBlockViewRepository recentBlockViewRepository;
     private final BlockRepository blockRepository;
-    private final BlockAnalysisRepository blockAnalysisRepository;
+    private final BlockDetailSnapshotRepository blockDetailSnapshotRepository;
     private final BookmarkRepository bookmarkRepository;
 
     public UserQueryService(UserRepository userRepository,
                             RecentBlockViewRepository recentBlockViewRepository,
                             BlockRepository blockRepository,
-                            BlockAnalysisRepository blockAnalysisRepository,
+                            BlockDetailSnapshotRepository blockDetailSnapshotRepository,
                             BookmarkRepository bookmarkRepository) {
         this.userRepository = userRepository;
         this.recentBlockViewRepository = recentBlockViewRepository;
         this.blockRepository = blockRepository;
-        this.blockAnalysisRepository = blockAnalysisRepository;
+        this.blockDetailSnapshotRepository = blockDetailSnapshotRepository;
         this.bookmarkRepository = bookmarkRepository;
     }
 
@@ -69,23 +69,23 @@ public class UserQueryService {
         List<Long> blockIds = views.stream().map(view -> view.getBlock().getId()).toList();
         Map<Long, Block> blocksById = blockRepository.findAllById(blockIds).stream()
                 .collect(Collectors.toMap(Block::getId, Function.identity()));
-        Map<Long, BlockAnalysis> latestAnalyses = blockAnalysisRepository.findLatestByBlockIds(blockIds).stream()
-                .collect(Collectors.toMap(analysis -> analysis.getBlock().getId(), Function.identity()));
+        Map<Long, BlockDetailSnapshot> latestSnapshots = blockDetailSnapshotRepository.findLatestByBlockIds(blockIds).stream()
+                .collect(Collectors.toMap(snapshot -> snapshot.getBlock().getId(), Function.identity()));
         Set<Long> bookmarkedBlockIds = new HashSet<>(bookmarkRepository.findBookmarkedBlockIds(userId, blockIds));
 
         return views.stream()
-                .map(view -> toResponse(view, blocksById, latestAnalyses, bookmarkedBlockIds))
+                .map(view -> toResponse(view, blocksById, latestSnapshots, bookmarkedBlockIds))
                 .toList();
     }
 
     private RecentSignalResponse toResponse(RecentBlockView view,
                                             Map<Long, Block> blocksById,
-                                            Map<Long, BlockAnalysis> latestAnalyses,
+                                            Map<Long, BlockDetailSnapshot> latestSnapshots,
                                             Set<Long> bookmarkedBlockIds) {
         Long blockId = view.getBlock().getId();
         Block block = blocksById.get(blockId);
-        BlockAnalysis analysis = latestAnalyses.get(blockId);
-        BigDecimal overallScore = analysis == null ? null : analysis.getOverallScore();
+        BlockDetailSnapshot snapshot = latestSnapshots.get(blockId);
+        BigDecimal overallScore = snapshot == null ? null : snapshot.getOverallScore();
 
         return new RecentSignalResponse(
                 blockId,

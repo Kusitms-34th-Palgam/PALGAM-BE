@@ -10,8 +10,6 @@ import com.palgam.api.positioning.dto.PositioningMapRenameResponse;
 import com.palgam.api.positioning.dto.PositioningMapSavedBlockResponse;
 import com.palgam.api.positioning.dto.PositioningMapSummaryResponse;
 import com.palgam.application.block.JsonNodes;
-import com.palgam.domain.analysis.BlockAnalysis;
-import com.palgam.domain.analysis.BlockAnalysisRepository;
 import com.palgam.domain.analysis.BlockDetailSnapshot;
 import com.palgam.domain.analysis.BlockDetailSnapshotRepository;
 import com.palgam.domain.collection.Block;
@@ -78,20 +76,17 @@ public class PositioningMapService {
     private final PositioningMapRepository positioningMapRepository;
     private final PositioningMapBlockRepository positioningMapBlockRepository;
     private final BlockRepository blockRepository;
-    private final BlockAnalysisRepository blockAnalysisRepository;
     private final BlockDetailSnapshotRepository blockDetailSnapshotRepository;
     private final UserRepository userRepository;
 
     public PositioningMapService(PositioningMapRepository positioningMapRepository,
                                  PositioningMapBlockRepository positioningMapBlockRepository,
                                  BlockRepository blockRepository,
-                                 BlockAnalysisRepository blockAnalysisRepository,
                                  BlockDetailSnapshotRepository blockDetailSnapshotRepository,
                                  UserRepository userRepository) {
         this.positioningMapRepository = positioningMapRepository;
         this.positioningMapBlockRepository = positioningMapBlockRepository;
         this.blockRepository = blockRepository;
-        this.blockAnalysisRepository = blockAnalysisRepository;
         this.blockDetailSnapshotRepository = blockDetailSnapshotRepository;
         this.userRepository = userRepository;
     }
@@ -100,7 +95,7 @@ public class PositioningMapService {
     public PositioningMapPreviewResponse preview(List<Long> blockIds) {
         List<Long> selection = validateSelection(blockIds);
         Map<Long, Block> blocks = loadBlocks(selection);
-        Map<Long, BlockAnalysis> analyses = latestAnalyses(selection);
+        Map<Long, BlockDetailSnapshot> snapshots = latestSnapshots(selection);
         Placements placements = resolvePlacements(selection);
 
         List<PositioningMapPreviewBlockResponse> items = new ArrayList<>(selection.size());
@@ -116,7 +111,7 @@ public class PositioningMapService {
                     blocks.get(blockId).getTitle(),
                     JsonNodes.toStringList(blocks.get(blockId).getKeywords()),
                     blocks.get(blockId).getBusinessDivision(),
-                    overallScore(analyses.get(blockId)),
+                    overallScore(snapshots.get(blockId)),
                     placement.relativeX(),
                     placement.relativeY(),
                     placement.status(),
@@ -205,7 +200,7 @@ public class PositioningMapService {
         List<PositioningMapBlock> mapBlocks =
                 positioningMapBlockRepository.findByPositioningMapIdOrderByDisplayOrderAsc(mapId);
         List<Long> blockIds = mapBlocks.stream().map(mapBlock -> mapBlock.getBlock().getId()).toList();
-        Map<Long, BlockAnalysis> analyses = latestAnalyses(blockIds);
+        Map<Long, BlockDetailSnapshot> snapshots = latestSnapshots(blockIds);
 
         // 제목·키워드·점수는 현재 값을 보여 준다. 맵은 그때의 배치를 보존하지만 Block 자체의
         // 최신 정보를 숨길 이유는 없다.
@@ -215,7 +210,7 @@ public class PositioningMapService {
                         mapBlock.getBlock().getTitle(),
                         JsonNodes.toStringList(mapBlock.getBlock().getKeywords()),
                         mapBlock.getBlock().getBusinessDivision(),
-                        overallScore(analyses.get(mapBlock.getBlock().getId())),
+                        overallScore(snapshots.get(mapBlock.getBlock().getId())),
                         mapBlock.getRelativeX(),
                         mapBlock.getRelativeY(),
                         mapBlock.getDisplayOrder()))
@@ -287,16 +282,16 @@ public class PositioningMapService {
         return found;
     }
 
-    private Map<Long, BlockAnalysis> latestAnalyses(Collection<Long> blockIds) {
+    private Map<Long, BlockDetailSnapshot> latestSnapshots(Collection<Long> blockIds) {
         if (blockIds.isEmpty()) {
             return Map.of();
         }
-        return blockAnalysisRepository.findLatestByBlockIds(blockIds).stream()
-                .collect(Collectors.toMap(analysis -> analysis.getBlock().getId(), Function.identity()));
+        return blockDetailSnapshotRepository.findLatestByBlockIds(blockIds).stream()
+                .collect(Collectors.toMap(snapshot -> snapshot.getBlock().getId(), Function.identity()));
     }
 
-    private BigDecimal overallScore(BlockAnalysis analysis) {
-        return analysis == null ? null : analysis.getOverallScore();
+    private BigDecimal overallScore(BlockDetailSnapshot snapshot) {
+        return snapshot == null ? null : snapshot.getOverallScore();
     }
 
     private Placements resolvePlacements(List<Long> blockIds) {

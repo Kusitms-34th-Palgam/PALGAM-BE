@@ -70,6 +70,9 @@ class UserControllerIntegrationTest {
     @Autowired
     private RecentBlockViewRepository recentBlockViewRepository;
 
+    @Autowired
+    private org.springframework.jdbc.core.JdbcTemplate jdbcTemplate;
+
     private final ObjectMapper objectMapper = new ObjectMapper().registerModule(new JavaTimeModule());
 
     private User seededUser;
@@ -187,8 +190,7 @@ class UserControllerIntegrationTest {
         Block analyzed = blockRepository.save(new Block(
                 "분석 있는 블록", "요약", BusinessDivision.LIVING_SOLUTION,
                 JsonNodeFactory.instance.arrayNode().add("robot_vacuum")));
-        blockAnalysisRepository.save(new BlockAnalysis(
-                analyzed, 1, new BigDecimal("42.50"), new BigDecimal("0.70"), null, null, null, now));
+        insertReadySnapshot(analyzed.getId(), 1, "42.50");
         bookmarkRepository.save(new Bookmark(seededUser, analyzed));
 
         Block unanalyzed = blockRepository.save(new Block(
@@ -343,5 +345,26 @@ class UserControllerIntegrationTest {
                         .param("businessDivision", "NOT_A_DIVISION"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.error.code").value("COMMON_001"));
+    }
+
+    private void insertReadySnapshot(Long blockId, int version, String overallScore) {
+        Instant now = Instant.now();
+        jdbcTemplate.update(
+                """
+                insert into block_detail_snapshot (
+                    block_id, version, formula_version, dataset_version, status,
+                    overall_score, overall_summary, customer_evidence_score, market_score,
+                    market_size_relative_score, recent_growth_relative_score,
+                    forecast_growth_relative_score, lg_opportunity_score, gap_status, historical_cagr_note,
+                    channels, related_products, related_technologies, internal_checks,
+                    analyzed_at, created_at, updated_at
+                ) values (
+                    ?, ?, 'detail-v1', 'user-test', 'READY', cast(? as numeric),
+                    '종합 요약', 70.00, 70.00, 70.00, 70.00, 70.00, 70.00, 'CONFIRMED',
+                    '비교 가능한 과거 데이터 없음', '[]'::jsonb, '[]'::jsonb, '[]'::jsonb,
+                    '{}'::jsonb, ?, ?, ?
+                )
+                """,
+                blockId, version, overallScore, java.sql.Timestamp.from(now), java.sql.Timestamp.from(now), java.sql.Timestamp.from(now));
     }
 }
