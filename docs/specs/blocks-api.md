@@ -223,7 +223,7 @@
 
 ### 5. Response Body
 
-최상위 필드는 `id`, `name`, `businessType`, `keywords`, `overall`, `customerEvidence`, `market`, `lgOpportunity`다.
+최상위 필드는 `id`, `name`, `businessType`, `keywords`, `bookmarked`, `overall`, `customerEvidence`, `market`, `lgOpportunity`다.
 
 `businessType`은 기존 클라이언트 계약이라 이름을 유지한다. 값은 기존 Block의 `business_division`이며
 `LIVING_SOLUTION`, `KITCHEN_SOLUTION`, `BUILTIN_COOKING`, `COMPONENT_SOLUTION` 중 하나다.
@@ -249,6 +249,7 @@
 
 | 필드 | 타입 | 설명 |
 |---|---|---|
+| `bookmarked` | `boolean` | 로그인 사용자의 북마크 여부. 목록 응답의 `items[].bookmarked`와 같은 계약이며 요청에서 `userId`를 받지 않는다. 상세 스냅샷이 없는 Block도 항상 반환한다 |
 | `overall` | `object` | `score`, `status`, `summary`. `score`는 `0`~`100` 또는 `null` |
 | `customerEvidence` | `object \| null` | `score`, 5개 `axes`, `channels`, `sourceCounts`, `totalEvidenceCount`, 분류가 포함된 `evidence` |
 | `market` | `object \| null` | 시장 원시 조사, 범위 판정, 성장 추이 및 출처. 상세 스냅샷이 있지만 시장 조사가 없으면 `null` |
@@ -351,6 +352,7 @@ Python이 이 값을 산출해 저장하고 Spring은 그대로 반환한다. �
       "name": "로봇팔을 탑재한 로봇청소기",
       "businessType": "LIVING_SOLUTION",
       "keywords": ["로봇청소기", "로봇팔"],
+      "bookmarked": true,
       "overall": {
         "score": 74.17,
         "status": "READY",

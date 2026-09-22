@@ -12,6 +12,8 @@ import com.palgam.TestcontainersConfiguration;
 import com.palgam.domain.collection.Block;
 import com.palgam.domain.collection.BlockRepository;
 import com.palgam.domain.common.BusinessDivision;
+import com.palgam.domain.user.Bookmark;
+import com.palgam.domain.user.BookmarkRepository;
 import com.palgam.domain.user.RecentBlockViewRepository;
 import com.palgam.domain.user.User;
 import com.palgam.domain.user.UserRepository;
@@ -54,6 +56,9 @@ class BlockDetailContractIntegrationTest {
     private RecentBlockViewRepository recentBlockViewRepository;
 
     @Autowired
+    private BookmarkRepository bookmarkRepository;
+
+    @Autowired
     private JwtProvider jwtProvider;
 
     @Autowired
@@ -87,6 +92,7 @@ class BlockDetailContractIntegrationTest {
                 .andExpect(jsonPath("$.data.name").value("상세 적재 전 블록"))
                 .andExpect(jsonPath("$.data.businessType").value("LIVING_SOLUTION"))
                 .andExpect(jsonPath("$.data.overall.status").value("PENDING"))
+                .andExpect(jsonPath("$.data.bookmarked").value(false))
                 .andExpect(jsonPath("$.data.overall.score").value(nullValue()))
                 .andExpect(jsonPath("$.data.customerEvidence").value(nullValue()))
                 .andExpect(jsonPath("$.data.market").value(nullValue()))
@@ -748,6 +754,48 @@ class BlockDetailContractIntegrationTest {
         assertThat(decimal(values, "fit_score")).isEqualByComparingTo(fit);
         assertThat(decimal(values, "lg_opportunity_score")).isEqualByComparingTo(opportunity);
         assertThat(decimal(values, "overall_score")).isEqualByComparingTo(overall);
+    }
+
+    @Test
+    @Transactional
+    @DisplayName("상세 응답은 상세 스냅샷 유무와 무관하게 로그인 사용자의 북마크 여부를 반환한다")
+    void returnsBookmarkedForLoginUser() throws Exception {
+        Block withoutSnapshot = saveBlock("북마크한 상세 없는 블록");
+        Block withSnapshot = saveBlock("북마크한 상세 있는 블록");
+        insertSnapshot(withSnapshot.getId(), 1, "READY", "70.67", null);
+        User user = userRepository.findById(userId).orElseThrow();
+        bookmarkRepository.save(new Bookmark(user, withoutSnapshot));
+        bookmarkRepository.save(new Bookmark(user, withSnapshot));
+
+        mockMvc.perform(get("/api/blocks/{blockId}", withoutSnapshot.getId())
+                        .header(HttpHeaders.AUTHORIZATION, bearer()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.overall.status").value("PENDING"))
+                .andExpect(jsonPath("$.data.bookmarked").value(true));
+
+        mockMvc.perform(get("/api/blocks/{blockId}", withSnapshot.getId())
+                        .header(HttpHeaders.AUTHORIZATION, bearer()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.bookmarked").value(true));
+    }
+
+    @Test
+    @Transactional
+    @DisplayName("다른 사용자의 북마크는 상세의 bookmarked에 반영되지 않는다")
+    void doesNotReflectOtherUsersBookmark() throws Exception {
+        Block block = saveBlock("다른 사용자가 북마크한 블록");
+        User otherUser = userRepository.save(new User(
+                "block-detail-other-" + System.nanoTime(),
+                "다른 사용자",
+                null,
+                BusinessDivision.LIVING_SOLUTION,
+                "hash"));
+        bookmarkRepository.save(new Bookmark(otherUser, block));
+
+        mockMvc.perform(get("/api/blocks/{blockId}", block.getId())
+                        .header(HttpHeaders.AUTHORIZATION, bearer()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.bookmarked").value(false));
     }
 
     private Block saveBlock(String title) {

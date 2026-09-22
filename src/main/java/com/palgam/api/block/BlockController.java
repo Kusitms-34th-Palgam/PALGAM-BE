@@ -102,6 +102,7 @@ public class BlockController {
                                         "name": "로봇팔을 탑재한 로봇청소기",
                                         "businessType": "LIVING_SOLUTION",
                                         "keywords": ["로봇청소기", "로봇팔"],
+                                        "bookmarked": true,
                                         "overall": {"score": 74.17, "status": "READY", "summary": "종합 판단"},
                                         "customerEvidence": {
                                           "score": 70.00,
