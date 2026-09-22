@@ -65,7 +65,7 @@ class DashboardHeatmapIntegrationTest {
     private BlockMegaTrendRepository blockMegaTrendRepository;
 
     @Autowired
-    private BlockEvidenceRepository blockEvidenceRepository;
+    private org.springframework.jdbc.core.JdbcTemplate jdbcTemplate;
 
     @Autowired
     private MegaTrendRepository megaTrendRepository;
@@ -74,6 +74,8 @@ class DashboardHeatmapIntegrationTest {
     private ChannelRepository channelRepository;
 
     private final ObjectMapper objectMapper = new ObjectMapper();
+    private final java.util.Map<Long, Long> snapshotIdByBlockId = new java.util.HashMap<>();
+    private final java.util.Map<Long, Integer> evidenceOrderBySnapshotId = new java.util.HashMap<>();
 
     private String accessToken;
     private MegaTrend singlePerson;
@@ -118,9 +120,40 @@ class DashboardHeatmapIntegrationTest {
         return block;
     }
 
+    private long ensureSnapshot(Block block) {
+        return snapshotIdByBlockId.computeIfAbsent(block.getId(), blockId -> {
+            Instant now = Instant.now();
+            return jdbcTemplate.queryForObject(
+                    """
+                    insert into block_detail_snapshot (
+                        block_id, version, formula_version, dataset_version, status,
+                        historical_cagr_note, channels, related_products, related_technologies, internal_checks,
+                        analyzed_at, created_at, updated_at
+                    ) values (
+                        ?, 1, 'heatmap-test-v1', 'heatmap-dataset-v1', 'PARTIAL',
+                        '비교 가능한 과거 데이터 없음', '[]'::jsonb, '[]'::jsonb, '[]'::jsonb, '{}'::jsonb,
+                        ?, ?, ?
+                    ) returning id
+                    """,
+                    Long.class,
+                    blockId, java.sql.Timestamp.from(now), java.sql.Timestamp.from(now), java.sql.Timestamp.from(now));
+        });
+    }
+
     private void addEvidence(Block block, Channel channel, SourceType sourceType, String sourceUrl) {
-        blockEvidenceRepository.save(new BlockEvidence(
-                block, channel, "출처", sourceUrl, sourceType, "내용", null, Instant.now()));
+        long snapshotId = ensureSnapshot(block);
+        int order = evidenceOrderBySnapshotId.merge(snapshotId, 1, Integer::sum);
+        jdbcTemplate.update(
+                """
+                insert into block_customer_evidence (
+                    snapshot_id, display_order, title, evidence_date, summary, url,
+                    source_type, source_role, channel, canonical_key
+                ) values (
+                    ?, ?, '근거 제목', DATE '2026-09-01', '근거 요약', ?,
+                    'BLOG_POST', 'THIRD_PARTY', ?, ?
+                )
+                """,
+                snapshotId, order, sourceUrl, channel.getCode(), "canonical-" + snapshotId + "-" + order);
     }
 
     @Test

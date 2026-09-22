@@ -16,9 +16,9 @@ Python이 수집·분석한 `Block` 데이터를 Flyway가 관리하는 공유 P
 ### 관계와 조회 의미
 
 - `Block`은 `BlockMegaTrend`를 통해 0~2개의 `MegaTrend`에 연결된다. 연결이 없는 Block은 `unclassifiedBlockCount`로 별도 집계한다.
-- 홈 히트맵의 행은 `MegaTrend`, 열은 `Channel`이다. 각 셀은 선택 기간에 해당 MegaTrend에 연결되고 해당 Channel의 `BlockEvidence`가 하나 이상 있는 **distinct Block 수**다. 여러 MegaTrend에 연결된 Block은 각 행에서 각각 한 번씩 센다.
+- 홈 히트맵의 행은 `MegaTrend`, 열은 `Channel`이다. 각 셀은 해당 MegaTrend에 연결되고 최신 `block_detail_snapshot`의 `BlockCustomerEvidence`가 해당 Channel에 하나 이상 있는 **distinct Block 수**다. 여러 MegaTrend에 연결된 Block은 각 행에서 각각 한 번씩 센다.
 - 메가 트렌드 트리맵은 별도 좌표 엔티티를 추가하지 않는다. Spring이 `BlockMegaTrend → Block → 최신 BlockAnalysis`를 조회하고 프런트가 `overallScore`로 타일 크기를 계산한다. 점수가 `NULL`이면 `PENDING`/`UNIFORM`으로 처리한다.
-- `block_analysis`의 최신 `version`은 조사 우선순위 데이터의 현재 값이다. **블록 목록·상세가 사용자에게 표시하는 Overall과 목록 정렬은 이 테이블이 아니라 Block별 최대 `version` `block_detail_snapshot`을 쓴다.** `BlockAxisAssessment`는 분석마다 5개 축 행을 가진다.
+- `block_analysis`의 최신 `version`은 레거시 조사 우선순위 데이터다. **블록 목록·상세·북마크·최근 본 화면·포지셔닝 맵·대시보드가 사용자에게 표시하는 Overall과 근거는 이 테이블이 아니라 Block별 최대 `version` `block_detail_snapshot` 및 `block_customer_evidence`를 쓴다.** `BlockAxisAssessment`는 분석마다 5개 축 행을 가진다.
 
 ### Python AI 분류 저장 흐름
 
