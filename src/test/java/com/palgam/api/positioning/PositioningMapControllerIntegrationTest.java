@@ -40,7 +40,7 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * 포지셔닝 맵 API 계약 테스트.
  *
- * <p>3C 좌표는 Python 파이프라인이 적재하는 값이므로 고정 fixture를 SQL로 넣는다.
+ * <p>상세 점수는 Python 파이프라인이 적재하는 값이므로 고정 fixture를 SQL로 넣는다.
  * 외부 API·유료 AI 호출 없이 통과한다.</p>
  */
 @SpringBootTest
@@ -88,14 +88,13 @@ class PositioningMapControllerIntegrationTest {
 
     @Test
     @Transactional
-    @DisplayName("미리보기가 좌표를 100으로 나눈 값으로 반환하고 요청 순서를 displayOrder로 유지한다")
+    @DisplayName("미리보기가 최신 시장성과 LG 기회도를 100으로 나누고 요청 순서를 유지한다")
     void previewReturnsScaledCoordinatesInRequestOrder() throws Exception {
         Block first = saveBlock("좌표 있는 블록");
         Block second = saveBlock("좌표 있는 블록 2");
         saveAnalysis(second, BigDecimal.valueOf(96.00));
-        long runId = insertRun("preview-run", GENERATED_AT);
-        insertCoordinate(runId, first.getId(), "READY_PARTIAL_BASIS", "100.00", "39.45");
-        insertCoordinate(runId, second.getId(), "READY", "84.68", "0.00");
+        insertDetailSnapshot(first.getId(), 1, "100.00", "39.45");
+        insertDetailSnapshot(second.getId(), 1, "84.68", "0.00");
 
         mockMvc.perform(preview(second.getId(), first.getId()))
                 .andExpect(status().isOk())
@@ -111,9 +110,9 @@ class PositioningMapControllerIntegrationTest {
                 .andExpect(jsonPath("$.data.blocks[1].displayOrder").value(1))
                 .andExpect(jsonPath("$.data.blocks[1].relativeX").value(1.000000))
                 .andExpect(jsonPath("$.data.blocks[1].relativeY").value(0.394500))
-                .andExpect(jsonPath("$.data.blocks[1].coordinateStatus").value("READY_PARTIAL_BASIS"))
+                .andExpect(jsonPath("$.data.blocks[1].coordinateStatus").value("READY"))
                 .andExpect(jsonPath("$.data.placeableCount").value(2))
-                .andExpect(jsonPath("$.data.formulaVersion").value("positioning-news-attr-loose"));
+                .andExpect(jsonPath("$.data.formulaVersion").value("block-detail-market-lg-opportunity-v1"));
 
         // 미리보기는 아무것도 저장하지 않는다.
         assertThat(jdbcTemplate.queryForObject("select count(*) from positioning_map", Integer.class)).isZero();
@@ -121,47 +120,44 @@ class PositioningMapControllerIntegrationTest {
 
     @Test
     @Transactional
-    @DisplayName("블록 상세 스냅샷이 있어도 포지셔닝맵은 기존 3C X Y 좌표를 사용한다")
-    void detailSnapshotDoesNotChangePositioningCoordinates() throws Exception {
-        Block first = saveBlock("상세 점수와 좌표가 분리된 첫 블록");
-        Block second = saveBlock("상세 점수와 좌표가 분리된 둘째 블록");
-        long runId = insertRun("detail-independent-positioning", GENERATED_AT);
-        insertCoordinate(runId, first.getId(), "READY", "84.68", "39.45");
-        insertCoordinate(runId, second.getId(), "READY", "20.00", "80.00");
-        insertDetailSnapshot(first.getId(), "99.99");
-        insertDetailSnapshot(second.getId(), "1.00");
+    @DisplayName("블록별 최대 version 상세 스냅샷의 시장성과 LG 기회도를 사용한다")
+    void usesLatestDetailSnapshotCoordinates() throws Exception {
+        Block first = saveBlock("최신 상세 점수를 쓰는 첫 블록");
+        Block second = saveBlock("최신 상세 점수를 쓰는 둘째 블록");
+        insertDetailSnapshot(first.getId(), 1, "84.68", "39.45");
+        insertDetailSnapshot(first.getId(), 2, "99.99", "1.00");
+        insertDetailSnapshot(second.getId(), 1, "20.00", "80.00");
 
         mockMvc.perform(preview(first.getId(), second.getId()))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.blocks[0].relativeX").value(0.846800))
-                .andExpect(jsonPath("$.data.blocks[0].relativeY").value(0.394500))
+                .andExpect(jsonPath("$.data.blocks[0].relativeX").value(0.999900))
+                .andExpect(jsonPath("$.data.blocks[0].relativeY").value(0.010000))
                 .andExpect(jsonPath("$.data.blocks[1].relativeX").value(0.200000))
                 .andExpect(jsonPath("$.data.blocks[1].relativeY").value(0.800000));
     }
 
     @Test
     @Transactional
-    @DisplayName("좌표를 만들 수 없는 블록은 좌표가 null이고 사유가 coordinateStatus로 전달된다")
+    @DisplayName("시장성이나 LG 기회도가 없으면 좌표가 null이고 UNAVAILABLE이다")
     void previewExplainsMissingCoordinates() throws Exception {
         Block ready = saveBlock("좌표 있는 블록");
-        Block lowActivity = saveBlock("시장 미형성 블록");
-        Block unavailable = saveBlock("3C 결과 없는 블록");
-        long runId = insertRun("explain-run", GENERATED_AT);
-        insertCoordinate(runId, ready.getId(), "READY_PARTIAL_BASIS", "100.00", "39.45");
-        insertCoordinate(runId, lowActivity.getId(), "LOW_ACTIVITY", "12.30", null);
+        Block missingOpportunity = saveBlock("LG 기회도 없는 블록");
+        Block unavailable = saveBlock("상세 결과 없는 블록");
+        insertDetailSnapshot(ready.getId(), 1, "100.00", "39.45");
+        insertDetailSnapshot(missingOpportunity.getId(), 1, "12.30", null);
 
-        mockMvc.perform(preview(ready.getId(), lowActivity.getId(), unavailable.getId()))
+        mockMvc.perform(preview(ready.getId(), missingOpportunity.getId(), unavailable.getId()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.blocks[1].relativeX").doesNotExist())
                 .andExpect(jsonPath("$.data.blocks[1].relativeY").doesNotExist())
-                .andExpect(jsonPath("$.data.blocks[1].coordinateStatus").value("LOW_ACTIVITY"))
+                .andExpect(jsonPath("$.data.blocks[1].coordinateStatus").value("UNAVAILABLE"))
                 .andExpect(jsonPath("$.data.blocks[2].coordinateStatus").value("UNAVAILABLE"))
                 .andExpect(jsonPath("$.data.placeableCount").value(1));
     }
 
     @Test
     @Transactional
-    @DisplayName("3C 결과가 하나도 없으면 formulaVersion이 null이다")
+    @DisplayName("상세 좌표 점수가 하나도 없으면 formulaVersion이 null이다")
     void previewWithoutAnyCoordinateHasNoFormulaVersion() throws Exception {
         Block first = saveBlock("좌표 없는 블록");
         Block second = saveBlock("좌표 없는 블록 2");
@@ -212,9 +208,8 @@ class PositioningMapControllerIntegrationTest {
     void savesWithDefaultName() throws Exception {
         Block first = saveBlock("저장 블록");
         Block second = saveBlock("저장 블록 2");
-        long runId = insertRun("save-run", GENERATED_AT);
-        insertCoordinate(runId, first.getId(), "READY_PARTIAL_BASIS", "100.00", "39.45");
-        insertCoordinate(runId, second.getId(), "READY_PARTIAL_BASIS", "84.68", "0.00");
+        insertDetailSnapshot(first.getId(), 1, "100.00", "39.45");
+        insertDetailSnapshot(second.getId(), 1, "84.68", "0.00");
 
         mockMvc.perform(post("/api/positioning-maps")
                         .header(HttpHeaders.AUTHORIZATION, bearer())
@@ -232,9 +227,8 @@ class PositioningMapControllerIntegrationTest {
     void rejectsSavingBlockWithoutCoordinate() throws Exception {
         Block ready = saveBlock("저장 가능 블록");
         Block notComparable = saveBlock("비교 불가 블록");
-        long runId = insertRun("reject-run", GENERATED_AT);
-        insertCoordinate(runId, ready.getId(), "READY_PARTIAL_BASIS", "100.00", "39.45");
-        insertCoordinate(runId, notComparable.getId(), "NOT_COMPARABLE", null, null);
+        insertDetailSnapshot(ready.getId(), 1, "100.00", "39.45");
+        insertDetailSnapshot(notComparable.getId(), 1, null, null);
 
         mockMvc.perform(post("/api/positioning-maps")
                         .header(HttpHeaders.AUTHORIZATION, bearer())
@@ -243,31 +237,29 @@ class PositioningMapControllerIntegrationTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.error.code").value("POSITIONING_MAP_003"))
                 .andExpect(jsonPath("$.error.detail.blocks[0].blockId").value(notComparable.getId()))
-                .andExpect(jsonPath("$.error.detail.blocks[0].coordinateStatus").value("NOT_COMPARABLE"));
+                .andExpect(jsonPath("$.error.detail.blocks[0].coordinateStatus").value("UNAVAILABLE"));
 
         assertThat(jdbcTemplate.queryForObject("select count(*) from positioning_map", Integer.class)).isZero();
     }
 
     @Test
     @Transactional
-    @DisplayName("상세 조회는 저장 당시 좌표를 반환하고 3C 재산출에도 바뀌지 않는다")
+    @DisplayName("상세 조회는 저장 당시 좌표를 반환하고 상세 점수 재산출에도 바뀌지 않는다")
     void detailKeepsSavedSnapshot() throws Exception {
         Block first = saveBlock("스냅샷 블록");
         Block second = saveBlock("스냅샷 블록 2");
-        long runId = insertRun("snapshot-run", GENERATED_AT);
-        insertCoordinate(runId, first.getId(), "READY_PARTIAL_BASIS", "100.00", "39.45");
-        insertCoordinate(runId, second.getId(), "READY_PARTIAL_BASIS", "84.68", "0.00");
+        insertDetailSnapshot(first.getId(), 1, "100.00", "39.45");
+        insertDetailSnapshot(second.getId(), 1, "84.68", "0.00");
         long mapId = createMap("9월 신사업 후보", first.getId(), second.getId());
 
-        // 이후 재산출로 좌표가 바뀌어도 저장 맵은 그대로다.
-        long newerRunId = insertRun("snapshot-run-v2", GENERATED_AT.plusSeconds(3600));
-        insertCoordinate(newerRunId, first.getId(), "READY_PARTIAL_BASIS", "10.00", "90.00");
-        insertCoordinate(newerRunId, second.getId(), "READY_PARTIAL_BASIS", "20.00", "80.00");
+        // 이후 재산출로 점수가 바뀌어도 저장 맵은 그대로다.
+        insertDetailSnapshot(first.getId(), 2, "10.00", "90.00");
+        insertDetailSnapshot(second.getId(), 2, "20.00", "80.00");
 
         mockMvc.perform(get("/api/positioning-maps/{mapId}", mapId).header(HttpHeaders.AUTHORIZATION, bearer()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.name").value("9월 신사업 후보"))
-                .andExpect(jsonPath("$.data.formulaVersion").value("positioning-news-attr-loose"))
+                .andExpect(jsonPath("$.data.formulaVersion").value("block-detail-market-lg-opportunity-v1"))
                 .andExpect(jsonPath("$.data.blocks[0].blockId").value(first.getId()))
                 .andExpect(jsonPath("$.data.blocks[0].relativeX").value(1.000000))
                 .andExpect(jsonPath("$.data.blocks[0].relativeY").value(0.394500))
@@ -283,9 +275,8 @@ class PositioningMapControllerIntegrationTest {
     void listReturnsOnlyOwnMaps() throws Exception {
         Block first = saveBlock("목록 블록");
         Block second = saveBlock("목록 블록 2");
-        long runId = insertRun("list-run", GENERATED_AT);
-        insertCoordinate(runId, first.getId(), "READY_PARTIAL_BASIS", "100.00", "39.45");
-        insertCoordinate(runId, second.getId(), "READY_PARTIAL_BASIS", "84.68", "0.00");
+        insertDetailSnapshot(first.getId(), 1, "100.00", "39.45");
+        insertDetailSnapshot(second.getId(), 1, "84.68", "0.00");
         long firstCreated = createMap("먼저 만든 맵", first.getId(), second.getId());
         long secondCreated = createMap("나중 맵", first.getId(), second.getId());
         long thirdCreated = createMap("마지막 맵", first.getId(), second.getId());
@@ -306,6 +297,28 @@ class PositioningMapControllerIntegrationTest {
                 // 같은 시각끼리는 id 내림차순이다.
                 .andExpect(jsonPath("$.data.maps[1].id").value(thirdCreated))
                 .andExpect(jsonPath("$.data.maps[2].id").value(secondCreated));
+    }
+
+    @Test
+    @Transactional
+    @DisplayName("목록은 사업부 4종을 모두 포함한 divisionCounts를 반환하고 합이 blockCount다")
+    void listReturnsDivisionCounts() throws Exception {
+        Block living = saveBlock("리빙 블록", BusinessDivision.LIVING_SOLUTION);
+        Block livingSecond = saveBlock("리빙 블록 2", BusinessDivision.LIVING_SOLUTION);
+        Block kitchen = saveBlock("키친 블록", BusinessDivision.KITCHEN_SOLUTION);
+        insertDetailSnapshot(living.getId(), 1, "100.00", "39.45");
+        insertDetailSnapshot(livingSecond.getId(), 1, "84.68", "0.00");
+        insertDetailSnapshot(kitchen.getId(), 1, "20.00", "80.00");
+        createMap("사업부 집계 맵", living.getId(), livingSecond.getId(), kitchen.getId());
+
+        mockMvc.perform(get("/api/positioning-maps").header(HttpHeaders.AUTHORIZATION, bearer()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.maps[0].blockCount").value(3))
+                .andExpect(jsonPath("$.data.maps[0].divisionCounts.LIVING_SOLUTION").value(2))
+                .andExpect(jsonPath("$.data.maps[0].divisionCounts.KITCHEN_SOLUTION").value(1))
+                // 포함되지 않은 사업부도 0으로 내려준다. 키가 빠지면 화면이 0과 미지를 구분할 수 없다.
+                .andExpect(jsonPath("$.data.maps[0].divisionCounts.BUILTIN_COOKING").value(0))
+                .andExpect(jsonPath("$.data.maps[0].divisionCounts.COMPONENT_SOLUTION").value(0));
     }
 
     @Test
@@ -398,22 +411,24 @@ class PositioningMapControllerIntegrationTest {
     private long createMapWithCoordinates(String name) throws Exception {
         Block first = saveBlock(name + " 블록");
         Block second = saveBlock(name + " 블록 2");
-        long runId = insertRun(name + "-run", GENERATED_AT);
-        insertCoordinate(runId, first.getId(), "READY_PARTIAL_BASIS", "100.00", "39.45");
-        insertCoordinate(runId, second.getId(), "READY_PARTIAL_BASIS", "84.68", "0.00");
+        insertDetailSnapshot(first.getId(), 1, "100.00", "39.45");
+        insertDetailSnapshot(second.getId(), 1, "84.68", "0.00");
         return createMap(name, first.getId(), second.getId());
     }
 
     private long createMap(String name, Long... blockIds) throws Exception {
-        String response = mockMvc.perform(post("/api/positioning-maps")
+        StringBuilder ids = new StringBuilder();
+        for (int index = 0; index < blockIds.length; index++) {
+            if (index > 0) {
+                ids.append(", ");
+            }
+            ids.append(blockIds[index]);
+        }
+        mockMvc.perform(post("/api/positioning-maps")
                         .header(HttpHeaders.AUTHORIZATION, bearer())
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"name\": \"%s\", \"blockIds\": [%d, %d]}"
-                                .formatted(name, blockIds[0], blockIds[1])))
-                .andExpect(status().isOk())
-                .andReturn()
-                .getResponse()
-                .getContentAsString();
+                        .content("{\"name\": \"%s\", \"blockIds\": [%s]}".formatted(name, ids)))
+                .andExpect(status().isOk());
         return jdbcTemplate.queryForObject(
                 "select id from positioning_map where name = ? order by id desc limit 1", Long.class, name);
     }
@@ -435,79 +450,72 @@ class PositioningMapControllerIntegrationTest {
                 insert into positioning_map (user_id, name, coordinate_formula_version, created_at, updated_at)
                 values (?, ?, ?, ?, ?)
                 """,
-                other.getId(), name, "positioning-news-attr-loose",
+                other.getId(), name, "block-detail-market-lg-opportunity-v1",
                 Timestamp.from(Instant.now()), Timestamp.from(Instant.now()));
         return jdbcTemplate.queryForObject("select id from positioning_map where name = ?", Long.class, name);
     }
 
-    private long insertRun(String runKey, Instant generatedAt) {
-        jdbcTemplate.update(
-                """
-                insert into competitive_positioning_run
-                    (run_key, formula_version, competitor_set_version, query_version, news_attribution,
-                     basis, basis_weight, scale_patent, scale_news, minimum_market_activity,
-                     generated_at, created_at)
-                values (?, ?, ?, ?, ?, cast(? as jsonb), ?, ?, ?, ?, ?, ?)
-                """,
-                runKey,
-                "positioning-news-attr-loose",
-                "competitive-sets-v2",
-                "queries-v4",
-                "LOOSE",
-                "[\"NEWS\"]",
-                new BigDecimal("0.35"),
-                null,
-                new BigDecimal("1710.7500"),
-                new BigDecimal("20.00"),
-                Timestamp.from(generatedAt),
-                Timestamp.from(Instant.now()));
-        return jdbcTemplate.queryForObject(
-                "select id from competitive_positioning_run where run_key = ?", Long.class, runKey);
-    }
-
-    private void insertCoordinate(long runId, long blockId, String status, String x, String y) {
-        jdbcTemplate.update(
-                """
-                insert into competitive_positioning_coordinate
-                    (run_id, block_id, news_activity, news_gap, market_activity_x, lg_deficit_y, status)
-                values (?, ?, ?, ?, ?, ?, ?)
-                """,
-                runId,
-                blockId,
-                x == null ? null : new BigDecimal(x),
-                y == null ? null : new BigDecimal(y).movePointLeft(2),
-                x == null ? null : new BigDecimal(x),
-                y == null ? null : new BigDecimal(y),
-                status);
-    }
-
-    private void insertDetailSnapshot(long blockId, String customerEvidenceScore) {
+    /**
+     * 좌표 입력만 달라지는 상세 스냅샷 fixture.
+     *
+     * <p>{@code market_score}와 {@code lg_opportunity_score}는 스키마 CHECK가 요구하는 하위 입력을
+     * 함께 채워야 저장된다. 좌표 계약은 두 점수의 유무만 보므로 상세 상태는 {@code PARTIAL}로
+     * 고정하고 {@code overall_score}는 비워 둔다.</p>
+     */
+    private void insertDetailSnapshot(long blockId, int version, String marketScore, String lgOpportunityScore) {
+        Instant analyzedAt = GENERATED_AT.plusSeconds(version);
+        BigDecimal market = marketScore == null ? null : new BigDecimal(marketScore);
+        BigDecimal opportunity = lgOpportunityScore == null ? null : new BigDecimal(lgOpportunityScore);
+        BigDecimal marketInput = market == null ? null : new BigDecimal("50.000000");
+        BigDecimal opportunityInput = opportunity == null ? null : new BigDecimal("50.000000");
         jdbcTemplate.update(
                 """
                 insert into block_detail_snapshot (
-                    block_id, version, formula_version, dataset_version, status, status_reason,
-                    customer_evidence_score, historical_cagr_note,
+                    block_id, version, formula_version, dataset_version, status,
+                    market_score, market_size_relative_score, recent_growth_relative_score,
+                    forecast_growth_relative_score,
+                    lg_opportunity_score, fit_score, competition_gap_score,
+                    technology_fit_score, customer_channel_fit_score, portfolio_fit_score,
+                    historical_cagr_note,
                     channels, related_products, related_technologies, internal_checks,
                     analyzed_at, created_at, updated_at
                 ) values (
-                    ?, 1, 'detail-v1', 'positioning-regression-v1', 'PARTIAL', '시장·기회도 입력 미완료',
-                    cast(? as numeric), '시장 데이터 미적재',
+                    ?, ?, 'absolute-v2', 'positioning-regression-v1', 'PARTIAL',
+                    ?, ?, ?,
+                    ?,
+                    ?, ?, ?,
+                    ?, ?, ?,
+                    '포지셔닝 테스트 fixture',
                     '[]'::jsonb, '[]'::jsonb, '[]'::jsonb, '{}'::jsonb,
                     ?, ?, ?
                 )
                 """,
                 blockId,
-                customerEvidenceScore,
-                Timestamp.from(Instant.parse("2026-09-19T00:00:00Z")),
-                Timestamp.from(Instant.parse("2026-09-19T00:00:00Z")),
-                Timestamp.from(Instant.parse("2026-09-19T00:00:00Z")));
+                version,
+                market,
+                marketInput,
+                marketInput,
+                marketInput,
+                opportunity,
+                opportunityInput,
+                opportunityInput,
+                opportunityInput,
+                opportunityInput,
+                opportunityInput,
+                Timestamp.from(analyzedAt),
+                Timestamp.from(analyzedAt),
+                Timestamp.from(analyzedAt));
     }
 
     private Block saveBlock(String title) {
+        return saveBlock(title, BusinessDivision.LIVING_SOLUTION);
+    }
+
+    private Block saveBlock(String title, BusinessDivision businessDivision) {
         return blockRepository.save(new Block(
                 title,
                 "포지셔닝 맵 fixture",
-                BusinessDivision.LIVING_SOLUTION,
+                businessDivision,
                 JsonNodeFactory.instance.arrayNode().add("키워드")));
     }
 
