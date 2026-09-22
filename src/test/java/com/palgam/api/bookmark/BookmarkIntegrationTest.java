@@ -17,6 +17,7 @@ import com.palgam.domain.user.User;
 import com.palgam.domain.user.UserRepository;
 import com.palgam.global.security.JwtProvider;
 import java.math.BigDecimal;
+import java.sql.Timestamp;
 import java.time.Instant;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -26,6 +27,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -51,6 +53,9 @@ class BookmarkIntegrationTest {
 
     @Autowired
     private BlockAnalysisRepository blockAnalysisRepository;
+
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
 
     private User seededUser;
     private String accessToken;
@@ -79,7 +84,7 @@ class BookmarkIntegrationTest {
 
     @Test
     @Transactional
-    @DisplayName("북마크 항목에 사업부와 최신 종합점수를 반환하고 제거된 필드는 노출하지 않는다")
+    @DisplayName("북마크 항목에 사업부와 최신 트렌드 점수를 반환하고 제거된 필드는 노출하지 않는다")
     void registersAndAppearsInList() throws Exception {
         mockMvc.perform(post("/api/blocks/{blockId}/bookmark", robotVacuum.getId())
                         .header("Authorization", "Bearer " + accessToken))
@@ -95,10 +100,34 @@ class BookmarkIntegrationTest {
                 .andExpect(jsonPath("$.data.items[0].businessDivision").value("LIVING_SOLUTION"))
                 .andExpect(jsonPath("$.data.items[0].keywords[0]").value("robot_vacuum"))
                 .andExpect(jsonPath("$.data.items[0].overallScore").value(35.71))
+                .andExpect(jsonPath("$.data.items[0].assessmentNotice").value(org.hamcrest.Matchers.nullValue()))
                 .andExpect(jsonPath("$.data.items[0].relationType").doesNotExist())
                 .andExpect(jsonPath("$.data.items[0].lgConnection").doesNotExist())
-                .andExpect(jsonPath("$.data.assessmentNotice")
-                        .value("현재 점수는 일부 축만 측정한 조사 우선순위입니다. 완결된 사업성 점수가 아닙니다."));
+                .andExpect(jsonPath("$.data.assessmentNotice").doesNotExist());
+    }
+
+    @Test
+    @Transactional
+    @DisplayName("각 북마크 항목에 최신 상세 version의 잠정평가 안내를 반환한다")
+    void returnsAssessmentNoticeFromLatestDetailSnapshot() throws Exception {
+        insertDetailSnapshot(robotVacuum.getId(), 1, "PARTIAL", null, "이전 잠정평가");
+        insertDetailSnapshot(robotVacuum.getId(), 2, "PARTIAL", null, "최신 잠정평가");
+        insertDetailSnapshot(washer.getId(), 1, "NOT_COMPARABLE", "비교 근거 부족", "사용하지 않는 요약");
+
+        mockMvc.perform(post("/api/blocks/{blockId}/bookmark", robotVacuum.getId())
+                        .header("Authorization", "Bearer " + accessToken))
+                .andExpect(status().isOk());
+        mockMvc.perform(post("/api/blocks/{blockId}/bookmark", washer.getId())
+                        .header("Authorization", "Bearer " + accessToken))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(get("/api/bookmarks").header("Authorization", "Bearer " + accessToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items[0].id").value(washer.getId()))
+                .andExpect(jsonPath("$.data.items[0].assessmentNotice").value("비교 근거 부족"))
+                .andExpect(jsonPath("$.data.items[1].id").value(robotVacuum.getId()))
+                .andExpect(jsonPath("$.data.items[1].assessmentNotice").value("최신 잠정평가"))
+                .andExpect(jsonPath("$.data.assessmentNotice").doesNotExist());
     }
 
     @Test
@@ -281,5 +310,35 @@ class BookmarkIntegrationTest {
         mockMvc.perform(get("/api/bookmarks"))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.error.code").value("AUTH_002"));
+    }
+
+    private void insertDetailSnapshot(Long blockId,
+                                      int version,
+                                      String status,
+                                      String statusReason,
+                                      String overallSummary) {
+        Instant now = Instant.now();
+        jdbcTemplate.update(
+                """
+                insert into block_detail_snapshot (
+                    block_id, version, formula_version, dataset_version, status, status_reason,
+                    overall_summary, historical_cagr_note, channels, related_products,
+                    related_technologies, internal_checks, analyzed_at, created_at, updated_at
+                ) values (?, ?, 'detail-v1', 'bookmark-test', ?, ?, ?, '비교 가능한 과거 데이터 없음',
+                    '[]'::jsonb, '[]'::jsonb, '[]'::jsonb,
+                    case when ? = 'NOT_COMPARABLE'
+                         then '{"competitorComparison":"INCOMPLETE"}'::jsonb
+                         else '{}'::jsonb end,
+                    ?, ?, ?)
+                """,
+                blockId,
+                version,
+                status,
+                statusReason,
+                overallSummary,
+                status,
+                Timestamp.from(now),
+                Timestamp.from(now),
+                Timestamp.from(now));
     }
 }

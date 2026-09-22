@@ -9,6 +9,7 @@ public record BookmarkItemResponse(
         String title,
         BusinessDivision businessDivision,
         List<String> keywords,
-        BigDecimal overallScore
+        BigDecimal overallScore,
+        String assessmentNotice
 ) {
 }
