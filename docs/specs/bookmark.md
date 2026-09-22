@@ -88,11 +88,11 @@ Header: `Authorization: Bearer <accessToken>`
         "title": "Roborock Saros Z70 기계팔 청소기",
         "businessDivision": "LIVING_SOLUTION",
         "keywords": ["robot_vacuum", "로봇팔"],
-        "overallScore": 35.71
+        "overallScore": 35.71,
+        "assessmentNotice": "고객 불편과 시장 성장성은 확인됐지만 LG 기회도는 추가 검토가 필요합니다."
       }
     ],
-    "totalCount": 1,
-    "assessmentNotice": "현재 점수는 일부 축만 측정한 조사 우선순위입니다. 완결된 사업성 점수가 아닙니다."
+    "totalCount": 1
   }
 }
 ```
@@ -110,9 +110,9 @@ Header: `Authorization: Bearer <accessToken>`
 |---|---|
 | `data.items[].id` | Block의 id (Bookmark 자체의 id 아님) |
 | `data.items[].businessDivision` | Block의 사업부 코드. `LIVING_SOLUTION`/`KITCHEN_SOLUTION`/`BUILTIN_COOKING`/`COMPONENT_SOLUTION` 중 하나 |
-| `data.items[].overallScore` | 최신 version BlockAnalysis의 종합 점수. 미산출이면 `null`이며 측정값 `0.00`과 구분한다 |
+| `data.items[].overallScore` | 최신 version BlockAnalysis의 트렌드 점수. 미산출이면 `null`이며 측정값 `0.00`과 구분한다 |
+| `data.items[].assessmentNotice` | 해당 Block의 최신 상세 잠정평가 안내. 일반 상태는 `overall.summary`, `NOT_COMPARABLE`은 비교 불가 사유이며 상세 스냅샷이 없으면 `null` |
 | `data.totalCount` | `items`의 개수(페이지네이션 없음) |
-| `data.assessmentNotice` | 블록 목록과 동일한 전체 데이터 기준 잠정평가 안내 문구. 안내 조건에 해당하지 않으면 `null` |
 
 ## 예외 처리
 
@@ -132,9 +132,11 @@ Header: `Authorization: Bearer <accessToken>`
 - [ ] 존재하지 않는 `blockId`를 해제해도 200을 반환한다
 - [ ] `keyword`로 title/summary/keywords 부분일치 검색이 동작한다
 - [ ] 목록은 최근 북마크한 순서(내림차순)로 반환된다
-- [ ] 각 항목에 사업부와 최신 version의 종합 점수가 반환되고, `relationType`과 `lgConnection`은 반환되지 않는다
+- [ ] 각 항목에 사업부와 최신 version의 트렌드 점수가 반환되고, `relationType`과 `lgConnection`은 반환되지 않는다
 - [ ] 분석 미산출 점수는 `null`, 측정값 `0.00`은 0으로 반환된다
-- [ ] 블록 목록과 동일한 조건과 문구의 `assessmentNotice`가 반환된다
+- [ ] 각 항목의 `assessmentNotice`는 최신 상세 version의 요약을 반환한다
+- [ ] `NOT_COMPARABLE` 항목의 `assessmentNotice`는 `status_reason`, 상세 스냅샷이 없는 항목은 `null`을 반환한다
+- [ ] 목록 최상위에는 `assessmentNotice`를 반환하지 않는다
 - [ ] 토큰 없이 세 API 모두 요청 시 `ApiResponse` 형식으로 401을 반환한다
 - [ ] 다른 사용자의 북마크는 서로 영향을 주지 않는다
 

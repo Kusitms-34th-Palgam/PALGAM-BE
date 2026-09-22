@@ -2,10 +2,12 @@ package com.palgam.application.bookmark;
 
 import com.palgam.api.bookmark.dto.BookmarkItemResponse;
 import com.palgam.api.bookmark.dto.BookmarkListResponse;
-import com.palgam.application.block.AssessmentNoticeFactory;
 import com.palgam.application.block.JsonNodes;
 import com.palgam.domain.analysis.BlockAnalysis;
 import com.palgam.domain.analysis.BlockAnalysisRepository;
+import com.palgam.domain.analysis.BlockDetailSnapshot;
+import com.palgam.domain.analysis.BlockDetailSnapshotRepository;
+import com.palgam.domain.analysis.BlockDetailStatus;
 import com.palgam.domain.collection.Block;
 import com.palgam.domain.collection.BlockRepository;
 import com.palgam.domain.user.BookmarkRepository;
@@ -29,16 +31,16 @@ public class BookmarkService {
     private final BookmarkRepository bookmarkRepository;
     private final BlockRepository blockRepository;
     private final BlockAnalysisRepository blockAnalysisRepository;
-    private final AssessmentNoticeFactory assessmentNoticeFactory;
+    private final BlockDetailSnapshotRepository blockDetailSnapshotRepository;
 
     public BookmarkService(BookmarkRepository bookmarkRepository,
                            BlockRepository blockRepository,
                            BlockAnalysisRepository blockAnalysisRepository,
-                           AssessmentNoticeFactory assessmentNoticeFactory) {
+                           BlockDetailSnapshotRepository blockDetailSnapshotRepository) {
         this.bookmarkRepository = bookmarkRepository;
         this.blockRepository = blockRepository;
         this.blockAnalysisRepository = blockAnalysisRepository;
-        this.assessmentNoticeFactory = assessmentNoticeFactory;
+        this.blockDetailSnapshotRepository = blockDetailSnapshotRepository;
     }
 
     /**
@@ -67,20 +69,39 @@ public class BookmarkService {
                 ? Map.of()
                 : blockAnalysisRepository.findLatestByBlockIds(blockIds).stream()
                         .collect(Collectors.toMap(analysis -> analysis.getBlock().getId(), Function.identity()));
+        Map<Long, BlockDetailSnapshot> latestSnapshots = blockIds.isEmpty()
+                ? Map.of()
+                : blockDetailSnapshotRepository.findLatestByBlockIds(blockIds).stream()
+                        .collect(Collectors.toMap(snapshot -> snapshot.getBlock().getId(), Function.identity()));
 
         List<BookmarkItemResponse> items = blocks.stream()
-                .map(block -> toItem(block, latestAnalyses.get(block.getId())))
+                .map(block -> toItem(
+                        block,
+                        latestAnalyses.get(block.getId()),
+                        latestSnapshots.get(block.getId())))
                 .toList();
 
-        return new BookmarkListResponse(items, items.size(), assessmentNoticeFactory.create());
+        return new BookmarkListResponse(items, items.size());
     }
 
-    private BookmarkItemResponse toItem(Block block, BlockAnalysis analysis) {
+    private BookmarkItemResponse toItem(Block block,
+                                        BlockAnalysis analysis,
+                                        BlockDetailSnapshot snapshot) {
         return new BookmarkItemResponse(
                 block.getId(),
                 block.getTitle(),
                 block.getBusinessDivision(),
                 JsonNodes.toStringList(block.getKeywords()),
-                analysis == null ? null : analysis.getOverallScore());
+                analysis == null ? null : analysis.getOverallScore(),
+                assessmentNotice(snapshot));
+    }
+
+    private String assessmentNotice(BlockDetailSnapshot snapshot) {
+        if (snapshot == null) {
+            return null;
+        }
+        return snapshot.getStatus() == BlockDetailStatus.NOT_COMPARABLE
+                ? snapshot.getStatusReason()
+                : snapshot.getOverallSummary();
     }
 }
