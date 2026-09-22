@@ -17,6 +17,7 @@ import com.palgam.domain.user.RecentBlockView;
 import com.palgam.domain.user.RecentBlockViewRepository;
 import com.palgam.global.security.JwtProvider;
 import java.math.BigDecimal;
+import java.sql.Timestamp;
 import java.time.Instant;
 import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
@@ -27,6 +28,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpHeaders;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -49,6 +51,9 @@ class BlockControllerIntegrationTest {
 
     @Autowired
     private RecentBlockViewRepository recentBlockViewRepository;
+
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
 
     @Autowired
     private JwtProvider jwtProvider;
@@ -147,9 +152,9 @@ class BlockControllerIntegrationTest {
 
     @Test
     @Transactional
-    @DisplayName("분석이 없는 블록은 scoreStatus가 PENDING이고 점수가 null이다")
-    void returnsPendingWhenAnalysisMissing() throws Exception {
-        Block block = saveBlock("분석 전 블록");
+    @DisplayName("상세 스냅샷이 없는 블록은 scoreStatus가 PENDING이고 점수가 null이다")
+    void returnsPendingWhenSnapshotMissing() throws Exception {
+        Block block = saveBlock("상세 적재 전 블록");
 
         mockMvc.perform(get("/api/blocks").header(HttpHeaders.AUTHORIZATION, bearer()))
                 .andExpect(status().isOk())
@@ -161,10 +166,10 @@ class BlockControllerIntegrationTest {
 
     @Test
     @Transactional
-    @DisplayName("최신 분석이 있어도 점수가 미산출이면 PENDING으로 반환한다")
-    void returnsPendingWhenLatestAnalysisHasNoScore() throws Exception {
-        Block block = saveBlock("점수 미산출 블록");
-        saveAnalysis(block, 1, null, null);
+    @DisplayName("PARTIAL 상세의 null 점수를 만들지 않고 PENDING으로 반환한다")
+    void returnsPendingWhenLatestSnapshotIsPartial() throws Exception {
+        Block block = saveBlock("부분 상세 블록");
+        insertUnscoredSnapshot(block, 1, "PARTIAL", "상세 평가 진행 중");
 
         mockMvc.perform(get("/api/blocks").header(HttpHeaders.AUTHORIZATION, bearer()))
                 .andExpect(status().isOk())
@@ -176,48 +181,84 @@ class BlockControllerIntegrationTest {
 
     @Test
     @Transactional
-    @DisplayName("overallScore가 0.00이면 PENDING이 아니라 점수 있는 상태로 반환한다")
+    @DisplayName("READY overallScore가 0.00이면 SCORED와 coverage 1.00으로 반환한다")
     void treatsZeroScoreAsMeasuredValue() throws Exception {
         Block block = saveBlock("제조사 주장만 확인된 블록");
-        saveAnalysis(block, 1, new BigDecimal("0.00"), new BigDecimal("0.55"));
+        insertReadySnapshot(block, 1, "0.00", "2026-09-18T00:00:00Z");
 
         mockMvc.perform(get("/api/blocks").header(HttpHeaders.AUTHORIZATION, bearer()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.items[?(@.id == %d)].scoreStatus".formatted(block.getId()))
-                        .value("PARTIAL"))
-                .andExpect(jsonPath("$.data.items[?(@.id == %d)].overallScore".formatted(block.getId()))
-                        .value(org.hamcrest.Matchers.hasItem(org.hamcrest.Matchers.notNullValue())));
-    }
-
-    @Test
-    @Transactional
-    @DisplayName("coverage가 1.00이면 SCORED, 미만이면 PARTIAL로 구분한다")
-    void separatesFullAndPartialCoverage() throws Exception {
-        Block full = saveBlock("5축 모두 측정된 블록");
-        saveAnalysis(full, 1, new BigDecimal("72.50"), BigDecimal.ONE);
-        Block partial = saveBlock("일부 축만 측정된 블록");
-        saveAnalysis(partial, 1, new BigDecimal("54.76"), new BigDecimal("0.70"));
-
-        mockMvc.perform(get("/api/blocks").header(HttpHeaders.AUTHORIZATION, bearer()))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.items[?(@.id == %d)].scoreStatus".formatted(full.getId()))
                         .value("SCORED"))
-                .andExpect(jsonPath("$.data.items[?(@.id == %d)].scoreStatus".formatted(partial.getId()))
-                        .value("PARTIAL"));
+                .andExpect(jsonPath("$.data.items[?(@.id == %d)].overallScore".formatted(block.getId()))
+                        .value(org.hamcrest.Matchers.hasItem(org.hamcrest.Matchers.comparesEqualTo(0.0))))
+                .andExpect(jsonPath("$.data.items[?(@.id == %d)].coverage".formatted(block.getId()))
+                        .value(org.hamcrest.Matchers.hasItem(org.hamcrest.Matchers.comparesEqualTo(1.0))));
     }
 
     @Test
     @Transactional
-    @DisplayName("점수는 해당 블록의 최신 version 분석만 사용한다")
-    void usesLatestAnalysisVersionOnly() throws Exception {
-        Block block = saveBlock("여러 버전이 있는 블록");
-        saveAnalysis(block, 1, new BigDecimal("10.00"), new BigDecimal("0.50"));
-        saveAnalysis(block, 4, new BigDecimal("88.00"), BigDecimal.ONE);
+    @DisplayName("NOT_COMPARABLE 상세는 목록 점수와 coverage를 null로 반환한다")
+    void returnsPendingWhenLatestSnapshotIsNotComparable() throws Exception {
+        Block block = saveBlock("비교 불가 상세 블록");
+        insertUnscoredSnapshot(block, 1, "NOT_COMPARABLE", "경쟁 비교 근거 부족");
+
+        mockMvc.perform(get("/api/blocks").header(HttpHeaders.AUTHORIZATION, bearer()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items[?(@.id == %d)].scoreStatus".formatted(block.getId()))
+                        .value("PENDING"))
+                .andExpect(jsonPath("$.data.items[?(@.id == %d)].overallScore".formatted(block.getId()))
+                        .value(org.hamcrest.Matchers.hasItem(org.hamcrest.Matchers.nullValue())))
+                .andExpect(jsonPath("$.data.items[?(@.id == %d)].coverage".formatted(block.getId()))
+                        .value(org.hamcrest.Matchers.hasItem(org.hamcrest.Matchers.nullValue())));
+    }
+
+    @Test
+    @Transactional
+    @DisplayName("목록과 상세는 해당 블록의 최신 상세 version 점수를 함께 사용한다")
+    void usesLatestSnapshotVersionForListAndDetail() throws Exception {
+        Block block = saveBlock("여러 상세 버전이 있는 블록");
+        insertReadySnapshot(block, 1, "10.00", "2026-09-17T00:00:00Z");
+        insertReadySnapshot(block, 4, "88.00", "2026-09-18T00:00:00Z");
 
         mockMvc.perform(get("/api/blocks").header(HttpHeaders.AUTHORIZATION, bearer()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.items[?(@.id == %d)].overallScore".formatted(block.getId()))
-                        .value(org.hamcrest.Matchers.hasItem(org.hamcrest.Matchers.comparesEqualTo(88.0))));
+                        .value(org.hamcrest.Matchers.hasItem(org.hamcrest.Matchers.comparesEqualTo(88.0))))
+                .andExpect(jsonPath("$.data.items[?(@.id == %d)].analyzedAt".formatted(block.getId()))
+                        .value(org.hamcrest.Matchers.hasItem("2026-09-18T00:00:00Z")));
+        mockMvc.perform(get("/api/blocks/{blockId}", block.getId())
+                        .header(HttpHeaders.AUTHORIZATION, bearer()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.overall.score").value(88.0));
+    }
+
+    @Test
+    @Transactional
+    @DisplayName("목록과 상세는 legacy 분석이 아니라 최신 상세 스냅샷 Overall을 반환한다")
+    void listAndDetailUseSnapshotInsteadOfLegacyAnalysis() throws Exception {
+        Block roborock = saveBlock("Roborock Saros Z70");
+        saveAnalysis(roborock, 4, new BigDecimal("35.71"), BigDecimal.ONE);
+        insertReadySnapshot(roborock, 1, "37.78", "2026-09-18T00:00:00Z");
+        Block philips = saveBlock("Philips Hue");
+        insertReadySnapshot(philips, 1, "83.89", "2026-09-18T00:00:00Z");
+        Block dyson = saveBlock("Dyson 360 Vis Nav");
+        insertReadySnapshot(dyson, 1, "49.58", "2026-09-18T00:00:00Z");
+
+        mockMvc.perform(get("/api/blocks").param("size", "100")
+                        .header(HttpHeaders.AUTHORIZATION, bearer()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items[?(@.id == %d)].overallScore".formatted(roborock.getId()))
+                        .value(org.hamcrest.Matchers.hasItem(org.hamcrest.Matchers.comparesEqualTo(37.78))))
+                .andExpect(jsonPath("$.data.items[?(@.id == %d)].overallScore".formatted(philips.getId()))
+                        .value(org.hamcrest.Matchers.hasItem(org.hamcrest.Matchers.comparesEqualTo(83.89))))
+                .andExpect(jsonPath("$.data.items[?(@.id == %d)].overallScore".formatted(dyson.getId()))
+                        .value(org.hamcrest.Matchers.hasItem(org.hamcrest.Matchers.comparesEqualTo(49.58))))
+                .andExpect(jsonPath("$.data.assessmentNotice").value(org.hamcrest.Matchers.nullValue()));
+
+        assertDetailScore(roborock, 37.78);
+        assertDetailScore(philips, 83.89);
+        assertDetailScore(dyson, 49.58);
     }
 
     @Test
@@ -242,18 +283,21 @@ class BlockControllerIntegrationTest {
     @DisplayName("목록은 최신 overallScore 내림차순이며 미산출 점수는 마지막에 둔다")
     void ordersByLatestOverallScoreDescendingWithPendingLast() throws Exception {
         Block highScore = saveBlock("높은 점수 블록");
-        saveAnalysis(highScore, 1, new BigDecimal("88.00"), BigDecimal.ONE);
+        insertReadySnapshot(highScore, 1, "88.00", "2026-09-18T00:00:00Z");
+        Block equalHighScore = saveBlock("동점 높은 점수 블록");
+        insertReadySnapshot(equalHighScore, 1, "88.00", "2026-09-18T00:00:00Z");
         Block lowScore = saveBlock("낮은 점수 블록");
-        saveAnalysis(lowScore, 1, new BigDecimal("12.00"), BigDecimal.ONE);
+        insertReadySnapshot(lowScore, 1, "12.00", "2026-09-18T00:00:00Z");
         Block pending = saveBlock("분석 대기 블록");
 
         mockMvc.perform(get("/api/blocks")
-                        .param("size", "3")
+                        .param("size", "4")
                         .header(HttpHeaders.AUTHORIZATION, bearer()))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.items[0].id").value(highScore.getId()))
-                .andExpect(jsonPath("$.data.items[1].id").value(lowScore.getId()))
-                .andExpect(jsonPath("$.data.items[2].id").value(pending.getId()));
+                .andExpect(jsonPath("$.data.items[0].id").value(equalHighScore.getId()))
+                .andExpect(jsonPath("$.data.items[1].id").value(highScore.getId()))
+                .andExpect(jsonPath("$.data.items[2].id").value(lowScore.getId()))
+                .andExpect(jsonPath("$.data.items[3].id").value(pending.getId()));
     }
 
     @Test
@@ -414,5 +458,53 @@ class BlockControllerIntegrationTest {
                 JsonNodeFactory.instance.arrayNode(),
                 JsonNodeFactory.instance.arrayNode(),
                 Instant.parse("2026-09-12T13:15:06Z")));
+    }
+
+    private void insertReadySnapshot(Block block, int version, String overallScore, String analyzedAt) {
+        Timestamp timestamp = Timestamp.from(Instant.parse(analyzedAt));
+        jdbcTemplate.update(
+                """
+                insert into block_detail_snapshot (
+                    block_id, version, formula_version, dataset_version, status,
+                    overall_score, overall_summary, customer_evidence_score, market_score,
+                    market_size_relative_score, recent_growth_relative_score,
+                    forecast_growth_relative_score, lg_opportunity_score, gap_status, historical_cagr_note,
+                    channels, related_products, related_technologies, internal_checks,
+                    analyzed_at, created_at, updated_at
+                ) values (
+                    ?, ?, 'absolute-v2', 'block-list-test', 'READY', cast(? as numeric),
+                    '종합 판단', 70.00, 70.00, 70.00, 70.00, 70.00, 70.00, 'CONFIRMED',
+                    '비교 가능한 과거 데이터 없음', '[]'::jsonb, '[]'::jsonb, '[]'::jsonb,
+                    '{}'::jsonb, ?, ?, ?
+                )
+                """,
+                block.getId(), version, overallScore, timestamp, timestamp, timestamp);
+    }
+
+    private void insertUnscoredSnapshot(Block block, int version, String status, String reason) {
+        Timestamp timestamp = Timestamp.from(Instant.parse("2026-09-18T00:00:00Z"));
+        jdbcTemplate.update(
+                """
+                insert into block_detail_snapshot (
+                    block_id, version, formula_version, dataset_version, status, status_reason,
+                    historical_cagr_note, channels, related_products, related_technologies,
+                    internal_checks, analyzed_at, created_at, updated_at
+                ) values (
+                    ?, ?, 'absolute-v2', 'block-list-test', ?, ?,
+                    '비교 가능한 과거 데이터 없음', '[]'::jsonb, '[]'::jsonb, '[]'::jsonb,
+                    case when ? = 'NOT_COMPARABLE'
+                         then '{"competitorComparison":"INCOMPLETE"}'::jsonb
+                         else '{}'::jsonb end,
+                    ?, ?, ?
+                )
+                """,
+                block.getId(), version, status, reason, status, timestamp, timestamp, timestamp);
+    }
+
+    private void assertDetailScore(Block block, double score) throws Exception {
+        mockMvc.perform(get("/api/blocks/{blockId}", block.getId())
+                        .header(HttpHeaders.AUTHORIZATION, bearer()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.overall.score").value(score));
     }
 }

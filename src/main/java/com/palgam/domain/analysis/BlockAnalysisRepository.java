@@ -29,28 +29,4 @@ public interface BlockAnalysisRepository extends JpaRepository<BlockAnalysis, Lo
               )
             """)
     Optional<BlockAnalysis> findLatestByBlockId(@Param("blockId") Long blockId);
-
-    /** 최신 분석 중 점수가 산출된 Block 수. */
-    @Query("""
-            select count(ba) from BlockAnalysis ba
-            where ba.overallScore is not null
-              and ba.version = (
-                  select max(latest.version) from BlockAnalysis latest
-                  where latest.block.id = ba.block.id
-              )
-            """)
-    long countLatestWithScore();
-
-    /** 최신 분석 중 5축을 모두 측정한 Block 수. */
-    @Query("""
-            select count(ba) from BlockAnalysis ba
-            where ba.overallScore is not null
-              and ba.coverage is not null
-              and ba.coverage >= 1
-              and ba.version = (
-                  select max(latest.version) from BlockAnalysis latest
-                  where latest.block.id = ba.block.id
-              )
-            """)
-    long countLatestWithFullCoverage();
 }

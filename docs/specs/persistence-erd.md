@@ -18,7 +18,7 @@ Python이 수집·분석한 `Block` 데이터를 Flyway가 관리하는 공유 P
 - `Block`은 `BlockMegaTrend`를 통해 0~2개의 `MegaTrend`에 연결된다. 연결이 없는 Block은 `unclassifiedBlockCount`로 별도 집계한다.
 - 홈 히트맵의 행은 `MegaTrend`, 열은 `Channel`이다. 각 셀은 선택 기간에 해당 MegaTrend에 연결되고 해당 Channel의 `BlockEvidence`가 하나 이상 있는 **distinct Block 수**다. 여러 MegaTrend에 연결된 Block은 각 행에서 각각 한 번씩 센다.
 - 메가 트렌드 트리맵은 별도 좌표 엔티티를 추가하지 않는다. Spring이 `BlockMegaTrend → Block → 최신 BlockAnalysis`를 조회하고 프런트가 `overallScore`로 타일 크기를 계산한다. 점수가 `NULL`이면 `PENDING`/`UNIFORM`으로 처리한다.
-- `BlockAnalysis`의 최신 `version`이 화면에 사용할 현재 분석이다. `BlockAxisAssessment`는 분석마다 5개 축 행을 가진다.
+- `block_analysis`의 최신 `version`은 조사 우선순위 데이터의 현재 값이다. **블록 목록·상세가 사용자에게 표시하는 Overall과 목록 정렬은 이 테이블이 아니라 Block별 최대 `version` `block_detail_snapshot`을 쓴다.** `BlockAxisAssessment`는 분석마다 5개 축 행을 가진다.
 
 ### Python AI 분류 저장 흐름
 
@@ -66,8 +66,8 @@ Python은 고정된 `MegaTrend.code` 목록을 AI 입력에 포함하고, 최대
 | `block_analysis` | `id` | `BIGINT` PK, DB identity |
 |  | `block_id` | `BIGINT` FK → `block.id` |
 |  | `version` | `INT`, `>= 1` CHECK |
-|  | `overall_score` | `NUMERIC(5,2)` NULL, `0..100` CHECK. 측정된 축만으로 계산한 부분 점수일 수 있다. `0.00`은 측정값이고 `NULL`만 미산출 |
-|  | `coverage` | `NUMERIC(3,2)` NULL, `0..1` CHECK. 점수 계산에 포함된 축 가중치의 합. `NULL`은 계산 근거 미상 |
+|  | `overall_score` | `NUMERIC(5,2)` NULL, `0..100` CHECK. 측정된 축만으로 계산한 조사 우선순위 부분 점수일 수 있다. `0.00`은 측정값이고 `NULL`만 미산출. 사용자 표시 Overall의 원천이 아니며 그 값은 최신 `block_detail_snapshot.overall_score`다 |
+|  | `coverage` | `NUMERIC(3,2)` NULL, `0..1` CHECK. 조사 우선순위 점수 계산에 포함된 축 가중치의 합. `NULL`은 계산 근거 미상. 목록 응답의 호환 필드 `coverage` 원천이 아니다 |
 |  | `lg_connection` | `JSONB` NULL, LG 연관성 설명 |
 |  | `why_trending` | `JSONB`, `{text, sourceUrl}` 배열, 기본값 `[]` |
 |  | `competitor_startup` | `JSONB`, 경쟁사 사례 배열, 기본값 `[]` |
@@ -267,8 +267,8 @@ Python은 고정된 `MegaTrend.code` 목록을 AI 입력에 포함하고, 최대
 
 | 담당 | 쓰는 테이블 | 책임 |
 |---|---|---|
-| Python | `block`, `block_analysis`, `block_axis_assessment`, `block_evidence`, `block_mega_trend` | 수집·분석·AI 분류 결과를 저장한다. 한 소스 실패가 다른 소스 저장을 중단시키지 않으며 수집 상태는 별도 수집 계약을 따른다. |
-| Python | `block_detail_snapshot`, `block_customer_evidence_axis`, `block_customer_evidence`, `block_market_series`, `block_market_citation` | 블록 상세의 버전별 점수·근거·시장 시계열·시장 인용을 멱등하게 저장한다. Spring은 최신 버전을 읽기만 한다. |
+| Python | `block`, `block_analysis`, `block_axis_assessment`, `block_evidence`, `block_mega_trend` | 수집·분석·AI 분류 결과를 저장한다. `block_analysis`는 조사 우선순위 데이터이고 사용자 표시 Overall의 원천이 아니다. 한 소스 실패가 다른 소스 저장을 중단시키지 않으며 수집 상태는 별도 수집 계약을 따른다. |
+| Python | `block_detail_snapshot`, `block_customer_evidence_axis`, `block_customer_evidence`, `block_market_series`, `block_market_citation` | 블록 상세의 버전별 점수·근거·시장 시계열·시장 인용을 멱등하게 저장한다. Spring은 Block별 최대 `version`을 읽기만 하며, 그 값이 목록과 상세가 표시하는 Overall의 단일 원천이다. |
 | Python | `competitive_positioning_run`, `competitive_company`, `competitive_observation`, `competitive_observation_evidence`, `competitive_positioning_coordinate` | 3C 관측과 좌표를 저장한다. Block 적재와 같은 방식으로 **멱등한 생성 SQL**을 만들고, 운영자가 `psql`로 실행한다. 파이프라인은 DB 드라이버를 직접 쓰지 않는다. |
 | Spring | — | 3C 테이블에 쓰지 않는다. 좌표를 다시 계산하거나 보정하지 않고 조회만 한다. |
 | Spring | `users`, `refresh_tokens`, `bookmark`, `comment`, `recent_block_view`, `positioning_map`, `positioning_map_block`, `weekly_insight` | 인증, 사용자 기능과 주간 요약을 저장한다. `block` 또는 `block_mega_trend`의 AI 분류를 재실행하거나 수정하지 않는다. |
@@ -278,7 +278,7 @@ Python은 고정된 `MegaTrend.code` 목록을 AI 입력에 포함하고, 최대
 
 - 분류할 수 없거나 근거가 약한 Block은 `BlockMegaTrend` 연결 없이 저장하고 별도 미분류 수로 집계한다.
 - AI가 반환한 `megaTrendCodes`에 없는 코드는 저장하지 않는다.
-- `overall_score`가 NULL인 Block은 0점으로 바꾸지 않는다. 트리맵은 `sizeMetric.status=PENDING`, `fallback=UNIFORM`을 사용한다.
+- `block_analysis.overall_score`가 NULL인 Block은 0점으로 바꾸지 않는다. 트리맵은 `sizeMetric.status=PENDING`, `fallback=UNIFORM`을 사용한다. 목록·상세의 표시 Overall과 목록 정렬은 이 값이 아니라 최신 `block_detail_snapshot.overall_score`를 쓴다.
 - 수집 원문의 게시일을 알 수 없을 때 수집 시각으로 대체하지 않는다.
 - 사용자 기능의 FK·unique·CHECK 위반은 DB 제약으로 거부하고, 컨트롤러가 내부 DB 예외 메시지를 그대로 응답하지 않는다.
 - 3C 관측의 `value`가 `NULL`인 것은 0이 아니다. 조회에서 0으로 치환하거나 평균의 분모에 넣지 않는다.
@@ -303,6 +303,7 @@ Python은 고정된 `MegaTrend.code` 목록을 AI 입력에 포함하고, 최대
 - [ ] 좌표 판정과 좌표 유무가 일치하며, `LOW_ACTIVITY`의 Y와 비교 불가 판정의 X·Y가 저장되지 않는다.
 - [ ] 3C 테이블이 `block_analysis`·`block_axis_assessment`를 참조하지 않아 좌표가 5축 점수에 합산될 수 없다.
 - [ ] 상세 스냅샷이 `(block_id, version)`으로 멱등 저장되고 기존 상세 API가 가장 큰 `version`만 조회한다.
+- [ ] 목록 API가 상세와 같은 최신 스냅샷 행에서 점수를 읽어 두 응답의 표시 Overall이 일치하고, `block_analysis` 값을 표시 점수나 정렬 키로 쓰지 않는다.
 - [ ] `READY` 상세 스냅샷은 필수 점수와 정확히 5개의 고객 근거 축을 가지며, `NOT_COMPARABLE`은 비교 불가 사유와 내부 검증 결과를 보존한다.
 
 ## 프로토타입 범위 밖
@@ -315,7 +316,9 @@ Python은 고정된 `MegaTrend.code` 목록을 AI 입력에 포함하고, 최대
 
 ## 블록 상세 프로토타입 스냅샷
 
-`block_detail_snapshot`은 고객 근거(E5), 시장(M), fit(F), 경쟁공백, LG 기회도(O), 신규 Overall을 버전별로 저장한다. `block_analysis.overall_score`는 기존 5축 조사 우선순위 점수이므로 재사용하거나 덮어쓰지 않는다. 최신 상세는 Block별 가장 큰 `version` 한 건이다.
+`block_detail_snapshot`은 고객 근거(E5), 시장(M), fit(F), 경쟁공백, LG 기회도(O), 신규 Overall을 버전별로 저장한다. Block별 최대 `version` 한 건이 **사용자에게 표시하는 Overall의 단일 원천**이며 목록·상세 API가 같은 행을 읽는다. 이 테이블에는 `coverage` 컬럼이 없으므로 목록의 호환 필드 `coverage`는 `block_analysis`가 아니라 스냅샷 상태에서 결정된다.
+
+`block_analysis`는 계속 적재되는 조사 우선순위 데이터다. `block_detail_snapshot`의 값을 덮어쓰지 않고, 화면이 표시하는 Overall이나 목록 정렬·표시 점수로도 쓰지 않는다. 두 테이블의 점수를 API에서 합치거나 서로 대체하지 않는다.
 
 상세 응답의 `businessType`은 신규 스냅샷 컬럼이 아니라 기존 `block.business_division`을 그대로 읽는다. 따라서 리빙솔루션 코드는 기존과 동일한 `LIVING_SOLUTION`이며 `LIVING` 같은 별도 축약값을 만들지 않는다. 또한 신규 상세 Overall은 `competitive_positioning_coordinate.market_activity_x/lg_deficit_y` 또는 `positioning_map_block.relative_x/relative_y`를 변경하거나 대체하지 않는다. 포지셔닝맵은 기존 좌표 스냅샷 계약을 계속 사용한다.
 
@@ -323,7 +326,7 @@ Python은 고정된 `MegaTrend.code` 목록을 AI 입력에 포함하고, 최대
 - `block_customer_evidence`: 제목·날짜·요약·원본 URL과 AI가 판정한 출처 유형·역할·채널·canonical 중복 키를 보존한다. URL digest는 중복 인덱스에만 쓴다.
 - `block_market_series`: 연도·값·단위와 표시 순서를 정규화한다.
 - `block_market_citation`: 시장 범위 매핑·이전/현재 규모·각 성장률 중 어떤 원시 관측을 뒷받침하는지(`cited_for`)와 출처 URL·인용문을 정규화한다. 단일 `market_source_*`는 V9 호환 읽기 필드로 남기고, 신규 적재는 복수 인용을 이 테이블에 보존한다.
-- `channels`, `related_products`, `related_technologies`는 문자열 배열 JSONB, `internal_checks`는 객체 JSONB다. 개별 요소를 조회하지 않고 파이프라인 원형과 순서를 보존해야 하는 값만 JSONB로 둔다.
+- `channels`는 문자열 배열 JSONB다. legacy `related_products`, `related_technologies`도 문자열 배열 JSONB이고 `internal_checks`는 객체 JSONB다. 개별 요소를 조회하지 않고 파이프라인 원형과 순서를 보존해야 하는 값만 JSONB로 둔다. V11 행의 API 응답은 이 legacy JSONB가 아니라 `block_lg_opportunity_observation`·`block_lg_opportunity_internal_check` 정규화 행에서 읽은 `{name,status,url}`·`{type,status,note}` 배열이다.
 
 V11 `block_customer_evidence`는 legacy nullable 컬럼 `source_type`, `source_role`, `channel`,
 `canonical_key`, `duplicate_of_canonical_key`를 추가한다. 신규 분류 행은 앞의 네 값이 모두 필수다.
@@ -334,9 +337,15 @@ V11 `block_customer_evidence`는 legacy nullable 컬럼 `source_type`, `source_r
 
 Python은 이 테이블들을 `(block_id, version)` 기준으로 멱등 적재하고 `formula_version`, `dataset_version`, `analyzed_at`을 남긴다. Spring은 AI 원시 결과·점수의 재계산·결측 보정·AI 호출을 하지 않는다. 단, API 표시 계약인 `scopeLabel`, `growthRateChangePp`, `growthTrend`, `growthTrendLabel`은 저장된 원시값을 BE가 결정한다. 스키마와 제약은 PALGAM-BE Flyway가 단일 소유한다.
 
-상태는 `PENDING/PARTIAL/READY/NOT_COMPARABLE`이다. 모든 점수의 `NULL`은 모름이고 실제 `0`과 다르다. `READY`는 E5/M/F/경쟁공백/O/Overall을 모두 가져야 한다. `NOT_COMPARABLE`은 경쟁공백/O/Overall이 `NULL`이고 사유가 필수다. `historical_cagr`가 `NULL`이면 사유가 필수다.
+상태는 `PENDING/PARTIAL/READY/NOT_COMPARABLE`이다. 모든 점수의 `NULL`은 모름이고 실제 `0`과 다르다. `READY`가 요구하는 점수 집합은 행의 세대에 따라 다르다 — legacy(`gap_status IS NULL`) 행은 E5/M/F/경쟁공백/O/Overall을, V11(`gap_status IS NOT NULL`) 행은 E5/M/O/Overall을 모두 가져야 한다. `NOT_COMPARABLE`은 경쟁공백/O/Overall이 `NULL`이고 사유가 필수다. `historical_cagr`가 `NULL`이면 사유가 필수다.
 
-`PENDING`은 E5/M/F/경쟁공백/O/Overall을 모두 `NULL`로 둔다. `PARTIAL`은 일부 측정값을 보존할 수 있지만 Overall은 `NULL`이다. M은 시장 상대점수 3개가 모두 있을 때만, F는 fit 원점수 3개가 모두 있을 때만, O는 F와 경쟁공백이 모두 있을 때만, Overall은 E5/M/O가 모두 있을 때만 값을 가질 수 있도록 Flyway CHECK로 결측 대치를 차단한다.
+`PENDING`은 E5/M/F/경쟁공백/O/Overall을 모두 `NULL`로 둔다. `PARTIAL`은 일부 측정값을 보존할 수 있지만 Overall은 `NULL`이다. M은 시장 상대점수 3개가 모두 있을 때만, Overall은 E5/M/O가 모두 있을 때만 값을 가질 수 있도록 Flyway CHECK로 결측 대치를 차단한다. E5·M·O·Overall과 fit 점수는 모두 `0`~`100` 범위다.
+
+경쟁공백과 `O`의 결합 규칙은 `gap_status`로 갈린다.
+
+- `gap_status IS NULL`인 V9/V10 legacy 행은 당시 규칙을 그대로 유지한다. `ck_block_detail_snapshot_opportunity_inputs`가 `F`와 경쟁공백이 모두 있을 때만 `O`를 허용하며, `READY`도 `F`·3개 fit 원점수·경쟁공백을 모두 요구한다. V11 행은 `gap_status`가 채워져 이 분기를 타지 않고, `input_bundle_sha256`이 있는 행도 같은 제약에서 제외된다.
+- 신규 V11 행은 `gap_status`가 `UNKNOWN`/`PROVISIONAL_GAP`/`CONFIRMED`이고, 공개 `O`(`lg_opportunity_score`)를 reviewed LG/경쟁사 capability evidence에서 **직접 확정해 저장**한다. `O = F × 경쟁공백 / 100`은 폐기된 산식이며 현재 V11 적재 규칙이 아니다. gap/O 진리표와 자식 관측 완결성은 `assert_block_lg_opportunity_provenance_complete()`가 검증한다.
+- `F`(`fit_score`와 3개 fit 원점수)는 legacy 행의 필드로 남지만, V11 행에서 `O`의 산출 입력이 아니다.
 
 ### LG 기회 provenance·불변 적재 계약 (V11)
 
