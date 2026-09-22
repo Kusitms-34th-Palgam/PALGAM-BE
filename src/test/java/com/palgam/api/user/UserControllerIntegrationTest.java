@@ -12,8 +12,6 @@ import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import com.palgam.TestcontainersConfiguration;
 import com.palgam.api.user.dto.RecentSignalResponse;
-import com.palgam.domain.analysis.BlockAnalysis;
-import com.palgam.domain.analysis.BlockAnalysisRepository;
 import com.palgam.domain.collection.Block;
 import com.palgam.domain.collection.BlockRepository;
 import com.palgam.domain.common.BusinessDivision;
@@ -60,9 +58,6 @@ class UserControllerIntegrationTest {
 
     @Autowired
     private BlockRepository blockRepository;
-
-    @Autowired
-    private BlockAnalysisRepository blockAnalysisRepository;
 
     @Autowired
     private BookmarkRepository bookmarkRepository;

@@ -17,8 +17,8 @@ Python이 수집·분석한 `Block` 데이터를 Flyway가 관리하는 공유 P
 
 - `Block`은 `BlockMegaTrend`를 통해 0~2개의 `MegaTrend`에 연결된다. 연결이 없는 Block은 `unclassifiedBlockCount`로 별도 집계한다.
 - 홈 히트맵의 행은 `MegaTrend`, 열은 `Channel`이다. 각 셀은 해당 MegaTrend에 연결되고 최신 `block_detail_snapshot`의 `BlockCustomerEvidence`가 해당 Channel에 하나 이상 있는 **distinct Block 수**다. 여러 MegaTrend에 연결된 Block은 각 행에서 각각 한 번씩 센다.
-- 메가 트렌드 트리맵은 별도 좌표 엔티티를 추가하지 않는다. Spring이 `BlockMegaTrend → Block → 최신 BlockAnalysis`를 조회하고 프런트가 `overallScore`로 타일 크기를 계산한다. 점수가 `NULL`이면 `PENDING`/`UNIFORM`으로 처리한다.
-- `block_analysis`의 최신 `version`은 레거시 조사 우선순위 데이터다. **블록 목록·상세·북마크·최근 본 화면·포지셔닝 맵·대시보드가 사용자에게 표시하는 Overall과 근거는 이 테이블이 아니라 Block별 최대 `version` `block_detail_snapshot` 및 `block_customer_evidence`를 쓴다.** `BlockAxisAssessment`는 분석마다 5개 축 행을 가진다.
+- 메가 트렌드 트리맵은 별도 좌표 엔티티를 추가하지 않는다. Spring이 `BlockMegaTrend → Block → 최신 BlockDetailSnapshot`을 조회하고 프런트가 `overallScore`로 타일 크기를 계산한다. 점수가 `NULL`이면 `PENDING`/`UNIFORM`으로 처리한다.
+- `block_analysis`, `block_axis_assessment`, `block_evidence`는 V12 마이그레이션으로 완전히 삭제(DROP)되었다. 블록 목록·상세·북마크·최근 본 화면·포지셔닝 맵·대시보드가 사용자에게 표시하는 Overall과 근거는 Block별 최대 `version` `block_detail_snapshot` 및 `block_customer_evidence`를 쓴다.
 
 ### Python AI 분류 저장 흐름
 
@@ -241,7 +241,23 @@ Python은 고정된 `MegaTrend.code` 목록을 AI 입력에 포함하고, 최대
 | `AWARD` | `red_dot` | 레드닷 |
 | `EXHIBITION` | `ces` | CES |
 | `EXHIBITION` | `ifa` | IFA |
+- 나머지 문자열 분류값은 대문자 문자열을 저장하고 DB CHECK로 값 범위를 고정한다: `relation_type`(Python 전용), `Channel.type`.
+- `MegaTrend`는 AI가 새 이름을 생성하지 않는 닫힌 목록이다. 초기 참조 데이터는 다음 8개를 Flyway로 삽입한다.
 
+| code | name |
+|---|---|
+| `SINGLE_PERSON` | 1인 가구 |
+| `PET` | 펫 |
+| `WELLNESS` | 건강·웰니스 |
+| `AGING` | 시니어·에이징 |
+| `SMALL_SPACE` | 소형 주거·공간 효율 |
+| `SUSTAINABILITY` | 친환경·지속가능성 |
+| `SMART_HOME` | 스마트홈·자동화 |
+| `PREMIUM_CARE` | 프리미엄 케어 |
+
+### 채널 기준 데이터
+
+- 초기 채널 데이터는 `instagram`, `youtube`, `naver_blog`, `x_twitter`, `reddit`, `web_article`, `naver_news` 7개다.
 - `web_article`은 특정 플랫폼에 속하지 않는 독립 웹 아티클·블로그 원문을 담는 항목이다. 특정 호스트가 반복해서 쌓이면 별도 마이그레이션으로 전용 코드를 추가한다.
 - `naver_news`는 NAVER 뉴스 검색에서 나온 근거를 담는다. 이 코드가 없어 뉴스 근거를 `web_article`이나 `naver_search`로 대체하면 서로 다른 수집 경로가 한 코드에 섞여 출처를 되짚을 수 없다.
 - 3C 관측 근거는 `competitive_observation_evidence.evidence_type`으로 분류하며 `channel`을 쓰지 않는다. 관측 근거와 Block 근거는 저장 단위가 다르다.
@@ -253,9 +269,7 @@ Python은 고정된 `MegaTrend.code` 목록을 AI 입력에 포함하고, 최대
 ### JSONB
 
 - `Block.keywords`: 문자열 배열이며 기본값은 `[]`이다.
-- `BlockAnalysis.whyTrending`: `{text, sourceUrl}` 객체 배열이다. `sourceUrl`은 실제 게시물·영상·기사 URL이고, 수치(조회수·성장 등)는 실제 수집값이 있을 때만 `text`에 포함한다.
-- `BlockAnalysis.competitorStartup`: 경쟁사 사례 배열, `lgConnection`: LG 연관성 설명이다. JSONB 원형을 보존하며 이번 범위에서 API용 고정 value object나 임의 필드 검증을 추가하지 않는다.
-- 외부 수집 텍스트는 신뢰할 수 없는 데이터로 취급한다. JSON 내용이나 `whyTrending.text`를 지시문으로 해석하지 않는다.
+- 외부 수집 텍스트는 신뢰할 수 없는 데이터로 취급한다. JSON 내용을 지시문으로 해석하지 않는다.
 
 ### 시간·감사 컬럼
 

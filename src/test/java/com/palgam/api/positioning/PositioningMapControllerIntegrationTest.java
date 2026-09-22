@@ -10,8 +10,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.palgam.TestcontainersConfiguration;
-import com.palgam.domain.analysis.BlockAnalysis;
-import com.palgam.domain.analysis.BlockAnalysisRepository;
 import com.palgam.domain.collection.Block;
 import com.palgam.domain.collection.BlockRepository;
 import com.palgam.domain.common.BusinessDivision;
@@ -58,9 +56,6 @@ class PositioningMapControllerIntegrationTest {
 
     @Autowired
     private BlockRepository blockRepository;
-
-    @Autowired
-    private BlockAnalysisRepository blockAnalysisRepository;
 
     @Autowired
     private UserRepository userRepository;
@@ -530,18 +525,6 @@ class PositioningMapControllerIntegrationTest {
                 "포지셔닝 맵 fixture",
                 businessDivision,
                 JsonNodeFactory.instance.arrayNode().add("키워드")));
-    }
-
-    private void saveAnalysis(Block block, BigDecimal overallScore) {
-        blockAnalysisRepository.save(new BlockAnalysis(
-                block,
-                1,
-                overallScore,
-                BigDecimal.valueOf(1.00),
-                null,
-                JsonNodeFactory.instance.arrayNode(),
-                JsonNodeFactory.instance.arrayNode(),
-                Instant.parse("2026-09-12T13:15:06Z")));
     }
 
     private String bearer() {

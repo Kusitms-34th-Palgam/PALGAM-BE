@@ -8,8 +8,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.palgam.TestcontainersConfiguration;
-import com.palgam.domain.analysis.BlockAnalysis;
-import com.palgam.domain.analysis.BlockAnalysisRepository;
 import com.palgam.domain.collection.Block;
 import com.palgam.domain.collection.BlockRepository;
 import com.palgam.domain.common.BusinessDivision;
@@ -50,9 +48,6 @@ class BookmarkIntegrationTest {
 
     @Autowired
     private BlockRepository blockRepository;
-
-    @Autowired
-    private BlockAnalysisRepository blockAnalysisRepository;
 
     @Autowired
     private JdbcTemplate jdbcTemplate;

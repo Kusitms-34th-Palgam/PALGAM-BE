@@ -13,14 +13,11 @@ import com.palgam.api.dashboard.dto.DashboardHeatmapResponse;
 import com.palgam.api.dashboard.dto.HeatmapCellResponse;
 import com.palgam.api.dashboard.dto.HeatmapRowResponse;
 import com.palgam.domain.collection.Block;
-import com.palgam.domain.collection.BlockEvidence;
-import com.palgam.domain.collection.BlockEvidenceRepository;
 import com.palgam.domain.collection.BlockMegaTrend;
 import com.palgam.domain.collection.BlockMegaTrendRepository;
 import com.palgam.domain.collection.BlockRepository;
 import com.palgam.domain.collection.Channel;
 import com.palgam.domain.collection.ChannelRepository;
-import com.palgam.domain.collection.SourceType;
 import com.palgam.domain.common.BusinessDivision;
 import com.palgam.domain.trend.MegaTrend;
 import com.palgam.domain.trend.MegaTrendRepository;
@@ -30,6 +27,8 @@ import com.palgam.global.common.ApiResponse;
 import com.palgam.global.security.JwtProvider;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -74,8 +73,8 @@ class DashboardHeatmapIntegrationTest {
     private ChannelRepository channelRepository;
 
     private final ObjectMapper objectMapper = new ObjectMapper();
-    private final java.util.Map<Long, Long> snapshotIdByBlockId = new java.util.HashMap<>();
-    private final java.util.Map<Long, Integer> evidenceOrderBySnapshotId = new java.util.HashMap<>();
+    private final Map<Long, Long> snapshotIdByBlockId = new ConcurrentHashMap<>();
+    private final Map<Long, Integer> evidenceOrderBySnapshotId = new ConcurrentHashMap<>();
 
     private String accessToken;
     private MegaTrend singlePerson;
@@ -140,7 +139,7 @@ class DashboardHeatmapIntegrationTest {
         });
     }
 
-    private void addEvidence(Block block, Channel channel, SourceType sourceType, String sourceUrl) {
+    private void addEvidence(Block block, Channel channel, String sourceUrl) {
         long snapshotId = ensureSnapshot(block);
         int order = evidenceOrderBySnapshotId.merge(snapshotId, 1, Integer::sum);
         jdbcTemplate.update(
@@ -162,21 +161,21 @@ class DashboardHeatmapIntegrationTest {
     void computesHeatmapCorrectly() throws Exception {
         // SINGLE_PERSON 블록1: instagram + youtube 둘 다 근거 있음 -> 행 안에서 두 셀에 중복 집계
         Block block1 = createBlockWithMegaTrend("블록1", singlePerson);
-        addEvidence(block1, instagram, SourceType.ORIGINAL, "https://example.com/1-insta");
-        addEvidence(block1, youtube, SourceType.ORIGINAL, "https://example.com/1-youtube");
+        addEvidence(block1, instagram, "https://example.com/1-insta");
+        addEvidence(block1, youtube, "https://example.com/1-youtube");
 
         // SINGLE_PERSON 블록2: instagram만
         Block block2 = createBlockWithMegaTrend("블록2", singlePerson);
-        addEvidence(block2, instagram, SourceType.ORIGINAL, "https://example.com/2-insta");
+        addEvidence(block2, instagram, "https://example.com/2-insta");
 
         // PET 블록3: instagram에 근거 2개(서로 다른 URL) -> 같은 채널이니 distinct로 1만 세야 함
         Block block3 = createBlockWithMegaTrend("블록3", pet);
-        addEvidence(block3, instagram, SourceType.ORIGINAL, "https://example.com/3-insta-a");
-        addEvidence(block3, instagram, SourceType.SEARCH_RESULT, "https://example.com/3-insta-b");
+        addEvidence(block3, instagram, "https://example.com/3-insta-a");
+        addEvidence(block3, instagram, "https://example.com/3-insta-b");
 
         // WELLNESS 블록4: naver_blog만
         Block block4 = createBlockWithMegaTrend("블록4", wellness);
-        addEvidence(block4, naverBlog, SourceType.ORIGINAL, "https://example.com/4-blog");
+        addEvidence(block4, naverBlog, "https://example.com/4-blog");
 
         // SINGLE_PERSON 블록5: 근거 없음 -> 어느 셀에도 안 잡혀서 rowTotal(셀 합)에 영향 없음
         createBlockWithMegaTrend("블록5", singlePerson);
