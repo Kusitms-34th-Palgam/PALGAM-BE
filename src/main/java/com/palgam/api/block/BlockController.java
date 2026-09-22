@@ -48,9 +48,12 @@ public class BlockController {
     @Operation(
             summary = "블록 목록 조회",
             description = """
-                    블록을 페이지 단위로 조회한다. 점수는 Block마다 최신 version 분석 값이다.
+                    블록을 페이지 단위로 조회한다. 점수는 상세와 같은 Block마다 최대 version 상세 스냅샷의 원시값이다.
+                    스냅샷 status가 READY이고 점수가 있으면 coverage 1.00과 SCORED로, 그 외 상태와 스냅샷 없음은
+                    overallScore와 coverage가 null이고 PENDING으로 반환한다. PARTIAL 점수를 만들지 않는다.
                     overallScore가 null이면 미산출이고 0.00은 측정된 값이다.
-                    coverage가 1.00 미만이면 일부 축만 반영된 부분 점수이며 scoreStatus가 PARTIAL이다.
+                    정렬은 스냅샷 점수 내림차순이며 점수가 없는 블록은 마지막, 같은 점수는 id 내림차순이다.
+                    assessmentNotice는 기존 클라이언트 호환 필드이며 항상 null이다.
                     keyword를 지정하면 title에 그 문자열이 포함된(대소문자 무시) Block만 반환한다.
                     """)
     @SecurityRequirement(name = "bearerAuth")
@@ -78,8 +81,10 @@ public class BlockController {
     @Operation(
             summary = "블록 상세 조회",
             description = """
-                    고객 근거, 시장, LG 기회도를 한 번에 조회한다.
+                    고객 근거, 시장, LG 기회도를 한 번에 조회한다. overall은 목록의 overallScore와 같은 Block별 최대 version
+                    상세 스냅샷 행에서 읽으므로 목록과 상세의 점수 원천이 하나다. 모든 점수는 0~100이다.
                     상세 스냅샷이 없어도 PENDING 상태로 200 응답한다.
+                    businessType은 기존 Block의 사업부 코드이며 축약 코드로 변환하지 않는다.
                     시장 범위와 성장 추이 문구, 성장률 변화는 서버가 결정한다.
                     growthRateChangePp는 forecastCagr - recentGrowth(%p)이며 두 값이 모두 있을 때만 반환한다.
                     카드 펼침과 접힘은 클라이언트가 처리한다.
@@ -97,7 +102,7 @@ public class BlockController {
                                         "name": "로봇팔을 탑재한 로봇청소기",
                                         "businessType": "LIVING_SOLUTION",
                                         "keywords": ["로봇청소기", "로봇팔"],
-                                        "overall": {"score": 70.67, "status": "READY", "summary": "종합 판단"},
+                                        "overall": {"score": 74.17, "status": "READY", "summary": "종합 판단"},
                                         "customerEvidence": {
                                           "score": 70.00,
                                           "axes": [
@@ -141,7 +146,7 @@ public class BlockController {
                                           "source": {"name": "시장 보고서", "url": "https://example.com/market"}
                                         },
                                         "lgOpportunity": {
-                                          "score": 64.50,
+                                          "score": 75.00,
                                           "gapStatus": "CONFIRMED",
                                           "judgment": "시장 진입 검토",
                                           "technologyFit": 80.00,
@@ -151,8 +156,8 @@ public class BlockController {
                                           "customerTask": "신발 관리",
                                           "productGap": "전용 제품 없음",
                                           "competitorActivity": "경쟁 제품 출시 증가",
-                                          "relatedProducts": [{"name": "스타일러", "status": "COMPLETE", "url": "https://example.com/lg-product"}],
-                                          "relatedTechnologies": [{"name": "히트펌프", "status": "COMPLETE", "url": "https://example.com/lg-technology"}],
+                                          "relatedProducts": [{"name": "스타일러", "status": "CONFIRMED", "url": "https://example.com/lg-product"}],
+                                          "relatedTechnologies": [{"name": "히트펌프", "status": "CONFIRMED", "url": "https://example.com/lg-technology"}],
                                           "internalChecks": [{"type": "competitorComparison", "status": "COMPLETE", "note": "LG 및 경쟁사 4곳 확인"}]
                                         }
                                       }

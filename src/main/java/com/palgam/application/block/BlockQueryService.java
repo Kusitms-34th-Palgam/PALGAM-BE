@@ -5,8 +5,9 @@ import com.palgam.api.block.dto.BlockListResponse;
 import com.palgam.api.block.dto.BlockCountsResponse;
 import com.palgam.api.block.dto.BlockSummaryResponse;
 import com.palgam.api.block.dto.MegaTrendResponse;
-import com.palgam.domain.analysis.BlockAnalysis;
-import com.palgam.domain.analysis.BlockAnalysisRepository;
+import com.palgam.domain.analysis.BlockDetailSnapshot;
+import com.palgam.domain.analysis.BlockDetailSnapshotRepository;
+import com.palgam.domain.analysis.BlockDetailStatus;
 import com.palgam.domain.analysis.ScoreStatus;
 import com.palgam.domain.collection.Block;
 import com.palgam.domain.collection.BlockMegaTrend;
@@ -35,32 +36,37 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * Block 조회. Python 파이프라인이 저장한 결과를 읽기만 하며 수집·분석을 수행하지 않는다.
  *
- * <p>Block마다 최신 {@code version} 분석 한 건만 화면에 쓴다. 분석·메가 트렌드·북마크·댓글 수는
+ * <p>Block마다 최신 {@code version} 상세 스냅샷 한 건만 화면에 쓴다. 상세 조회와 같은 행을
+ * 읽으므로 목록과 상세의 표시 점수가 갈라지지 않는다. 스냅샷·메가 트렌드·북마크·댓글 수는
  * 행마다 조회하지 않고 페이지 전체의 ID로 한 번씩 모아 조회한다.
  */
 @Service
 @Transactional(readOnly = true)
 public class BlockQueryService {
 
+    /**
+     * 상세 스냅샷에는 {@code coverage} 원시값이 없다. 5축 전체가 확정된 {@code READY} 점수는
+     * 곧 완결 점수이므로 스케일을 기존 {@code block_analysis.coverage NUMERIC(3,2)} 응답과
+     * 같게 맞춰 {@code 1.00}으로 채운다.
+     */
+    private static final BigDecimal FULL_COVERAGE = new BigDecimal("1.00");
+
     private final BlockRepository blockRepository;
-    private final BlockAnalysisRepository blockAnalysisRepository;
+    private final BlockDetailSnapshotRepository blockDetailSnapshotRepository;
     private final BlockMegaTrendRepository blockMegaTrendRepository;
     private final BookmarkRepository bookmarkRepository;
     private final CommentRepository commentRepository;
-    private final AssessmentNoticeFactory assessmentNoticeFactory;
 
     public BlockQueryService(BlockRepository blockRepository,
-                             BlockAnalysisRepository blockAnalysisRepository,
+                             BlockDetailSnapshotRepository blockDetailSnapshotRepository,
                              BlockMegaTrendRepository blockMegaTrendRepository,
                              BookmarkRepository bookmarkRepository,
-                             CommentRepository commentRepository,
-                             AssessmentNoticeFactory assessmentNoticeFactory) {
+                             CommentRepository commentRepository) {
         this.blockRepository = blockRepository;
-        this.blockAnalysisRepository = blockAnalysisRepository;
+        this.blockDetailSnapshotRepository = blockDetailSnapshotRepository;
         this.blockMegaTrendRepository = blockMegaTrendRepository;
         this.bookmarkRepository = bookmarkRepository;
         this.commentRepository = commentRepository;
-        this.assessmentNoticeFactory = assessmentNoticeFactory;
     }
 
     public BlockListResponse findBlocks(Long userId, int page, int size, String keyword) {
@@ -68,7 +74,7 @@ public class BlockQueryService {
                 normalizeKeyword(keyword), PageRequest.of(page, size));
         List<Long> blockIds = blocks.getContent().stream().map(Block::getId).toList();
 
-        Map<Long, BlockAnalysis> latestAnalyses = latestAnalysesByBlockId(blockIds);
+        Map<Long, BlockDetailSnapshot> latestSnapshots = latestSnapshotsByBlockId(blockIds);
         Map<Long, List<MegaTrendResponse>> megaTrends = megaTrendsByBlockId(blockIds);
         Set<Long> bookmarkedBlockIds = bookmarkedBlockIds(userId, blockIds);
         Map<Long, Long> commentCounts = commentCountsByBlockId(blockIds);
@@ -76,7 +82,7 @@ public class BlockQueryService {
         List<BlockSummaryResponse> items = blocks.getContent().stream()
                 .map(block -> toSummary(
                         block,
-                        latestAnalyses.get(block.getId()),
+                        latestSnapshots.get(block.getId()),
                         megaTrends.getOrDefault(block.getId(), List.of()),
                         bookmarkedBlockIds.contains(block.getId()),
                         commentCounts.getOrDefault(block.getId(), 0L)))
@@ -87,7 +93,7 @@ public class BlockQueryService {
                 blocks.getTotalElements(),
                 page,
                 size,
-                assessmentNoticeFactory.create());
+                null);
     }
 
     /**
@@ -114,13 +120,24 @@ public class BlockQueryService {
         return new BlockCountsResponse(total, counts);
     }
 
+    /**
+     * 최신 스냅샷의 원시 점수를 그대로 싣는다. Spring은 점수를 재산출하지 않는다.
+     *
+     * <p>스냅샷은 5축 전체가 확정된 {@code READY}에서만 {@code overallScore}를 갖는다(DB
+     * 계약). 그 외 상태와 스냅샷 없음은 점수 미산출이므로 {@code null}로 내려보낸다.
+     * {@code coverage}는 상세 스냅샷에 대응 원시값이 없어 {@code READY}일 때 {@code 1.00}로
+     * 채우며, 이는 {@link ScoreStatus#of}가 {@code SCORED}를 고르게 하는 유일한 조건이다.
+     */
     private BlockSummaryResponse toSummary(Block block,
-                                           BlockAnalysis analysis,
+                                           BlockDetailSnapshot snapshot,
                                            List<MegaTrendResponse> megaTrends,
                                            boolean bookmarked,
                                            long commentCount) {
-        BigDecimal overallScore = analysis == null ? null : analysis.getOverallScore();
-        BigDecimal coverage = analysis == null ? null : analysis.getCoverage();
+        boolean scored = snapshot != null
+                && snapshot.getStatus() == BlockDetailStatus.READY
+                && snapshot.getOverallScore() != null;
+        BigDecimal overallScore = scored ? snapshot.getOverallScore() : null;
+        BigDecimal coverage = scored ? FULL_COVERAGE : null;
 
         return new BlockSummaryResponse(
                 block.getId(),
@@ -134,15 +151,15 @@ public class BlockQueryService {
                 ScoreStatus.of(overallScore, coverage),
                 bookmarked,
                 commentCount,
-                analysis == null ? null : analysis.getAnalyzedAt());
+                snapshot == null ? null : snapshot.getAnalyzedAt());
     }
 
-    private Map<Long, BlockAnalysis> latestAnalysesByBlockId(Collection<Long> blockIds) {
+    private Map<Long, BlockDetailSnapshot> latestSnapshotsByBlockId(Collection<Long> blockIds) {
         if (blockIds.isEmpty()) {
             return Map.of();
         }
-        return blockAnalysisRepository.findLatestByBlockIds(blockIds).stream()
-                .collect(Collectors.toMap(analysis -> analysis.getBlock().getId(), Function.identity()));
+        return blockDetailSnapshotRepository.findLatestByBlockIds(blockIds).stream()
+                .collect(Collectors.toMap(snapshot -> snapshot.getBlock().getId(), Function.identity()));
     }
 
     private Map<Long, List<MegaTrendResponse>> megaTrendsByBlockId(Collection<Long> blockIds) {
