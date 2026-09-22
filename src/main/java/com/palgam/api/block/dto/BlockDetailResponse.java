@@ -21,6 +21,8 @@ public record BlockDetailResponse(
                 example = "LIVING_SOLUTION")
         BusinessDivision businessType,
         List<String> keywords,
+        @Schema(description = "로그인 사용자의 북마크 여부. 목록 응답의 bookmarked와 같은 계약이다.")
+        boolean bookmarked,
         Overall overall,
         CustomerEvidence customerEvidence,
         Market market,

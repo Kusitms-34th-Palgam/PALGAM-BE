@@ -19,6 +19,7 @@ import com.palgam.domain.analysis.CustomerEvidenceSourceType;
 import com.palgam.domain.analysis.MarketScopeType;
 import com.palgam.domain.collection.Block;
 import com.palgam.domain.collection.BlockRepository;
+import com.palgam.domain.user.BookmarkRepository;
 import com.palgam.domain.user.RecentBlockViewRepository;
 import com.palgam.global.error.BusinessException;
 import com.palgam.global.error.ErrorCode;
@@ -47,6 +48,7 @@ public class BlockDetailQueryService {
     private final BlockLgOpportunityObservationRepository opportunityObservationRepository;
     private final BlockLgOpportunityInternalCheckRepository opportunityInternalCheckRepository;
     private final RecentBlockViewRepository recentBlockViewRepository;
+    private final BookmarkRepository bookmarkRepository;
 
     public BlockDetailQueryService(
             BlockRepository blockRepository,
@@ -57,7 +59,8 @@ public class BlockDetailQueryService {
             BlockMarketCitationRepository citationRepository,
             BlockLgOpportunityObservationRepository opportunityObservationRepository,
             BlockLgOpportunityInternalCheckRepository opportunityInternalCheckRepository,
-            RecentBlockViewRepository recentBlockViewRepository
+            RecentBlockViewRepository recentBlockViewRepository,
+            BookmarkRepository bookmarkRepository
     ) {
         this.blockRepository = blockRepository;
         this.snapshotRepository = snapshotRepository;
@@ -68,6 +71,7 @@ public class BlockDetailQueryService {
         this.opportunityObservationRepository = opportunityObservationRepository;
         this.opportunityInternalCheckRepository = opportunityInternalCheckRepository;
         this.recentBlockViewRepository = recentBlockViewRepository;
+        this.bookmarkRepository = bookmarkRepository;
     }
 
     @Transactional
@@ -76,6 +80,7 @@ public class BlockDetailQueryService {
                 .orElseThrow(() -> new BusinessException(ErrorCode.BLOCK_NOT_FOUND, Map.of("blockId", blockId)));
 
         recentBlockViewRepository.upsertViewedAt(userId, blockId, Instant.now());
+        boolean bookmarked = userId != null && bookmarkRepository.existsByUserIdAndBlockId(userId, blockId);
         BlockDetailSnapshot snapshot = snapshotRepository.findLatestByBlockId(blockId).orElse(null);
         if (snapshot == null) {
             return new BlockDetailResponse(
@@ -83,6 +88,7 @@ public class BlockDetailQueryService {
                     block.getTitle(),
                     block.getBusinessDivision(),
                     JsonNodes.toStringList(block.getKeywords()),
+                    bookmarked,
                     new BlockDetailResponse.Overall(null, BlockDetailStatus.PENDING, null),
                     null,
                     null,
@@ -125,6 +131,7 @@ public class BlockDetailQueryService {
                 block.getTitle(),
                 block.getBusinessDivision(),
                 JsonNodes.toStringList(block.getKeywords()),
+                bookmarked,
                 new BlockDetailResponse.Overall(
                         snapshot.getOverallScore(), snapshot.getStatus(), overallSummary(snapshot)),
                 toCustomerEvidence(snapshot, axes, evidenceRows, evidence),
