@@ -22,24 +22,24 @@
 
 - 여섯 엔드포인트 모두 **인증이 필요하다.** `SecurityConfig`의 `permitAll` 목록에 포함하지 않는다.
 - 저장 맵은 **소유자 본인만** 조회·수정·삭제할 수 있다. 소유자 판단은 인증 컨텍스트로 하며 요청에서 `userId`를 받지 않는다.
-- 좌표는 Python 파이프라인이 산출·적재한 3C 경쟁 포지셔닝 결과를 **조회만** 한다. Spring은 수집·분석·외부 API·AI 호출을 수행하지 않으며 좌표 산식을 재정의하지 않는다.
+- 좌표는 Python 파이프라인이 산출·적재한 최신 Block 상세 스냅샷의 시장성과 LG 기회도를 **조회만** 한다. Spring은 수집·분석·외부 API·AI 호출을 수행하지 않는다.
 - 시각은 ISO-8601 UTC 문자열로 반환한다.
 - 삭제 응답은 `data`를 포함하지 않는다. `ApiResponse.ok()`를 쓴다.
 
 ## 좌표
 
-좌표 산식의 정본은 PALGAM-AI `docs/specs/competitive-positioning.md`다. 이 문서는 그 결과를 API로 옮기는 규칙만 정한다.
+좌표는 Block별 최신 `block_detail_snapshot`을 사용한다. 최신은 가장 큰 `version`이며 같은 version이 중복되면 가장 큰 `id` 한 건을 선택한다.
 
 | 축 | 원본 값 | 의미 | API 값 |
 |---|---|---|---|
-| X | `market_activity_x` (0~100) | 경쟁사 시장 활동성. LG를 분모와 합계에서 제외한 경쟁사 4사 기준 | `relativeX = x / 100` |
-| Y | `lg_deficit_y` (0~100) | LG 상대 결핍. 경쟁사 4사 평균 대비 LG 결핍의 가중평균 | `relativeY = y / 100` |
+| X | 최신 `block_detail_snapshot.market_score` (0~100) | 시장성 점수 | `relativeX = marketScore / 100` |
+| Y | 최신 `block_detail_snapshot.lg_opportunity_score` (0~100) | LG 기회도 점수 | `relativeY = lgOpportunityScore / 100` |
 
 `NUMERIC(7,6)` 컬럼에 맞춰 소수점 여섯 자리로 반올림해 저장한다.
 
 ### 선택 집합 안에서 재정규화하지 않는다
 
-X와 Y는 이미 배치 전역 스케일(`scale_patent`, `scale_news`)로 정규화된 **절대값**이다. 선택한 Block 집합 안에서 min-max를 다시 적용하지 않는다.
+X와 Y는 이미 0~100으로 산출된 **절대 점수**다. 선택한 Block 집합 안에서 min-max를 다시 적용하지 않는다.
 
 집합 내 재정규화를 하면 같은 Block이 함께 고른 Block에 따라 다른 위치로 이동한다. 그러면 좌표가 "이 Block이 어디에 있는가"가 아니라 "사용자가 무엇을 함께 골랐는가"를 측정하게 되고, 우상단을 화이트스페이스로 읽는 해석이 성립하지 않는다.
 
@@ -51,29 +51,22 @@ X와 Y는 이미 배치 전역 스케일(`scale_patent`, `scale_news`)로 정규
 
 ### `formulaVersion`
 
-좌표는 산식·질의·비교군·정규화 상한을 모두 포함하는 `formulaVersion`에 종속된다. **서로 다른 `formulaVersion`의 좌표를 같은 지도에 그리지 않는다.**
-
-- 미리보기는 현재 최신 `formulaVersion`의 좌표를 반환한다.
-- 저장 맵은 저장 시점의 좌표와 `formulaVersion`을 함께 스냅샷으로 기록한다.
-- 상세 조회는 저장 당시 좌표를 그대로 반환하고 **재계산하지 않는다.** 저장 이후 3C가 재산출되어도 저장 맵의 좌표는 변하지 않는다.
+- 상세 점수 기반 좌표 매핑 버전은 `block-detail-market-lg-opportunity-v1`이다.
+- 좌표가 하나라도 있는 미리보기와 새 저장 맵은 이 값을 반환·저장한다.
+- 상세 조회는 저장 당시 좌표와 버전을 그대로 반환하고 **재계산하지 않는다.** 저장 이후 상세 점수가 재산출되어도 저장 맵의 좌표는 변하지 않는다.
 
 ### 좌표를 만들 수 없는 Block
 
 `positioning_map_block.relative_x` / `relative_y`는 `NOT NULL`이다. 좌표가 없는 Block은 맵에 저장할 수 없다.
 
-| 3C `status` | 의미 | `coordinateStatus` | 미리보기 | 저장 |
-|---|---|---|---|---|
-| `READY` | 세 지표 전부로 산출 | `READY` | 좌표 반환 | 허용 |
-| `READY_PARTIAL_BASIS` | 측정한 지표만으로 산출 | `READY_PARTIAL_BASIS` | 좌표 반환 | 허용 |
-| `LOW_ACTIVITY` | X < 20. 시장 미형성이며 Y를 표시하지 않는다 | `LOW_ACTIVITY` | 좌표 `null` | 거부 |
-| `PARTIAL` | 일부 관측 미수집 | `PARTIAL` | 좌표 `null` | 거부 |
-| `OUT_OF_SCOPE` | LG 사업 영역이 아니다 | `OUT_OF_SCOPE` | 좌표 `null` | 거부 |
-| `NOT_COMPARABLE` | 제품·제조사 비교군이 성립하지 않는다 | `NOT_COMPARABLE` | 좌표 `null` | 거부 |
-| 3C 결과 없음 | 아직 산출되지 않음 | `UNAVAILABLE` | 좌표 `null` | 거부 |
+| 최신 상세 점수 | `coordinateStatus` | 미리보기 | 저장 |
+|---|---|---|---|
+| `market_score`와 `lg_opportunity_score` 모두 존재 | `READY` | 좌표 반환 | 허용 |
+| 최신 스냅샷 없음 또는 두 점수 중 하나가 `NULL` | `UNAVAILABLE` | 좌표 `null` | 거부 |
 
 미리보기는 좌표가 없는 Block도 `coordinateStatus`와 함께 돌려준다. 사용자가 "왜 이 Block은 지도에 없는가"를 알 수 있어야 하기 때문이다. 저장에서만 거부한다.
 
-`LOW_ACTIVITY`는 X만 유효하고 Y가 의미를 갖지 않는다. 2차원 지도에 올릴 수 없으므로 저장 대상에서 제외한다. 이는 시장 부재의 증거가 아니라 현재 질의 기준의 관측이다.
+점수 `0`은 미산출이 아닌 측정값이므로 `0.000000` 좌표로 반환한다. 한 축만 존재하는 Block은 2차원 지도에 올릴 수 없으므로 두 좌표를 모두 `null`로 반환한다.
 
 ---
 
@@ -142,7 +135,7 @@ X와 Y는 이미 배치 전역 스케일(`scale_patent`, `scale_news`)로 정규
           "overallScore": 96.0,
           "relativeX": 0.2,
           "relativeY": 0.8,
-          "coordinateStatus": "READY_PARTIAL_BASIS",
+          "coordinateStatus": "READY",
           "displayOrder": 0
         },
         {
@@ -153,11 +146,11 @@ X와 Y는 이미 배치 전역 스케일(`scale_patent`, `scale_news`)로 정규
           "overallScore": null,
           "relativeX": null,
           "relativeY": null,
-          "coordinateStatus": "NOT_COMPARABLE",
+          "coordinateStatus": "UNAVAILABLE",
           "displayOrder": 1
         }
       ],
-      "formulaVersion": "positioning-news-attr-loose",
+      "formulaVersion": "block-detail-market-lg-opportunity-v1",
       "placeableCount": 1
     }
   }
@@ -268,11 +261,14 @@ X와 Y는 이미 배치 전역 스케일(`scale_patent`, `scale_news`)로 정규
 | maps | `PositioningMapSummary[]` | 저장한 맵 목록. 없으면 빈 배열 |
 | maps[].id | `number` | 맵 ID |
 | maps[].name | `string` | 맵 이름 |
-| maps[].blockCount | `number` | 포함 Block 수 |
+| maps[].blockCount | `number` | 포함 Block 수. `divisionCounts`의 합과 같다 |
+| maps[].divisionCounts | `object` | 사업부별 포함 Block 수. 사업부 4종을 모두 포함하며 해당 Block이 없으면 `0`이다 |
 | maps[].createdAt | `string` | 생성 시각. ISO-8601 UTC |
 | maps[].updatedAt | `string` | 수정 시각. ISO-8601 UTC |
 
 정렬은 `updatedAt` **내림차순**이며, 같은 시각은 `id` 내림차순으로 고정한다.
+
+`divisionCounts`의 키는 `LIVING_SOLUTION`, `KITCHEN_SOLUTION`, `BUILTIN_COOKING`, `COMPONENT_SOLUTION` 네 개로 고정한다. 값이 `0`인 사업부를 응답에서 뺀다면 화면이 "포함된 Block이 없다"와 "서버가 알려 주지 않았다"를 구분할 수 없다. 사업부 값은 저장 당시가 아니라 Block의 **현재** `business_division`이다.
 
 - mock data
 
@@ -285,6 +281,12 @@ X와 Y는 이미 배치 전역 스케일(`scale_patent`, `scale_news`)로 정규
           "id": 31,
           "name": "9월 신사업 후보",
           "blockCount": 2,
+          "divisionCounts": {
+            "LIVING_SOLUTION": 1,
+            "KITCHEN_SOLUTION": 1,
+            "BUILTIN_COOKING": 0,
+            "COMPONENT_SOLUTION": 0
+          },
           "createdAt": "2026-09-14T03:30:00Z",
           "updatedAt": "2026-09-14T03:30:00Z"
         }
@@ -364,7 +366,7 @@ X와 Y는 이미 배치 전역 스케일(`scale_patent`, `scale_news`)로 정규
           "displayOrder": 0
         }
       ],
-      "formulaVersion": "positioning-news-attr-loose",
+      "formulaVersion": "block-detail-market-lg-opportunity-v1",
       "createdAt": "2026-09-14T03:30:00Z",
       "updatedAt": "2026-09-14T03:30:00Z"
     }

@@ -12,17 +12,15 @@ import com.palgam.api.positioning.dto.PositioningMapSummaryResponse;
 import com.palgam.application.block.JsonNodes;
 import com.palgam.domain.analysis.BlockAnalysis;
 import com.palgam.domain.analysis.BlockAnalysisRepository;
+import com.palgam.domain.analysis.BlockDetailSnapshot;
+import com.palgam.domain.analysis.BlockDetailSnapshotRepository;
 import com.palgam.domain.collection.Block;
 import com.palgam.domain.collection.BlockRepository;
-import com.palgam.domain.positioning.CompetitivePositioningCoordinate;
-import com.palgam.domain.positioning.CompetitivePositioningCoordinateRepository;
-import com.palgam.domain.positioning.CompetitivePositioningRun;
-import com.palgam.domain.positioning.CompetitivePositioningRunRepository;
-import com.palgam.domain.positioning.CoordinateStatus;
+import com.palgam.domain.common.BusinessDivision;
 import com.palgam.domain.user.PositioningMap;
 import com.palgam.domain.user.PositioningMapBlock;
-import com.palgam.domain.user.PositioningMapBlockCount;
 import com.palgam.domain.user.PositioningMapBlockRepository;
+import com.palgam.domain.user.PositioningMapDivisionCount;
 import com.palgam.domain.user.PositioningMapRepository;
 import com.palgam.domain.user.User;
 import com.palgam.domain.user.UserRepository;
@@ -35,6 +33,7 @@ import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.EnumMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -47,13 +46,13 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * 포지셔닝 맵 미리보기와 저장 맵 관리.
  *
- * <p>좌표는 Python 파이프라인이 산출·적재한 3C 결과를 <b>조회만</b> 한다. 이 서비스는 좌표를
- * 계산하거나 보정하지 않고, 선택한 Block 집합 안에서 재정규화하지도 않는다. 집합 내에서 다시
+ * <p>좌표는 Python 파이프라인이 산출·적재한 최신 Block 상세 스냅샷의 시장성과 LG 기회도를
+ * <b>조회만</b> 한다. 이 서비스는 점수를 계산하거나 보정하지 않고, 선택한 Block 집합 안에서 재정규화하지도 않는다. 집합 내에서 다시
  * 정규화하면 같은 Block이 함께 고른 Block에 따라 다른 위치로 이동해, 좌표가 "이 Block이 어디에
  * 있는가"가 아니라 "사용자가 무엇을 함께 골랐는가"를 측정하게 된다.</p>
  *
  * <p>5축 점수와 {@code overallScore}는 좌표에 쓰지 않으며, X와 Y를 곱한 단일 순위 점수도
- * 만들지 않는다. 산식의 정본은 PALGAM-AI {@code docs/specs/competitive-positioning.md}다.</p>
+ * 만들지 않는다.</p>
  */
 @Service
 @Transactional(readOnly = true)
@@ -62,6 +61,8 @@ public class PositioningMapService {
     private static final int MIN_BLOCKS = 2;
     private static final int MAX_BLOCKS = 10;
     private static final int MAX_NAME_LENGTH = 100;
+
+    private static final String COORDINATE_FORMULA_VERSION = "block-detail-market-lg-opportunity-v1";
 
     /** 좌표는 0~100 스케일로 저장되고 API는 0~1로 내보낸다. */
     private static final BigDecimal AXIS_SCALE = BigDecimal.valueOf(100);
@@ -78,23 +79,20 @@ public class PositioningMapService {
     private final PositioningMapBlockRepository positioningMapBlockRepository;
     private final BlockRepository blockRepository;
     private final BlockAnalysisRepository blockAnalysisRepository;
-    private final CompetitivePositioningRunRepository runRepository;
-    private final CompetitivePositioningCoordinateRepository coordinateRepository;
+    private final BlockDetailSnapshotRepository blockDetailSnapshotRepository;
     private final UserRepository userRepository;
 
     public PositioningMapService(PositioningMapRepository positioningMapRepository,
                                  PositioningMapBlockRepository positioningMapBlockRepository,
                                  BlockRepository blockRepository,
                                  BlockAnalysisRepository blockAnalysisRepository,
-                                 CompetitivePositioningRunRepository runRepository,
-                                 CompetitivePositioningCoordinateRepository coordinateRepository,
+                                 BlockDetailSnapshotRepository blockDetailSnapshotRepository,
                                  UserRepository userRepository) {
         this.positioningMapRepository = positioningMapRepository;
         this.positioningMapBlockRepository = positioningMapBlockRepository;
         this.blockRepository = blockRepository;
         this.blockAnalysisRepository = blockAnalysisRepository;
-        this.runRepository = runRepository;
-        this.coordinateRepository = coordinateRepository;
+        this.blockDetailSnapshotRepository = blockDetailSnapshotRepository;
         this.userRepository = userRepository;
     }
 
@@ -169,19 +167,36 @@ public class PositioningMapService {
             return new PositioningMapListResponse(List.of());
         }
 
-        Map<Long, Long> blockCounts = positioningMapBlockRepository
-                .countByPositioningMapIds(maps.stream().map(PositioningMap::getId).toList())
-                .stream()
-                .collect(Collectors.toMap(PositioningMapBlockCount::mapId, PositioningMapBlockCount::count));
+        Map<Long, Map<BusinessDivision, Long>> divisionCounts = new LinkedHashMap<>();
+        for (PositioningMapDivisionCount count : positioningMapBlockRepository
+                .countByPositioningMapIdsGroupedByDivision(maps.stream().map(PositioningMap::getId).toList())) {
+            divisionCounts
+                    .computeIfAbsent(count.mapId(), mapId -> emptyDivisionCounts())
+                    .put(count.businessDivision(), count.count());
+        }
 
         return new PositioningMapListResponse(maps.stream()
-                .map(map -> new PositioningMapSummaryResponse(
-                        map.getId(),
-                        map.getName(),
-                        blockCounts.getOrDefault(map.getId(), 0L),
-                        map.getCreatedAt(),
-                        map.getUpdatedAt()))
+                .map(map -> {
+                    Map<BusinessDivision, Long> counts =
+                            divisionCounts.getOrDefault(map.getId(), emptyDivisionCounts());
+                    return new PositioningMapSummaryResponse(
+                            map.getId(),
+                            map.getName(),
+                            counts.values().stream().mapToLong(Long::longValue).sum(),
+                            counts,
+                            map.getCreatedAt(),
+                            map.getUpdatedAt());
+                })
                 .toList());
+    }
+
+    /** 사업부 4종을 모두 가진 초기 집계. 미포함 사업부도 {@code 0}으로 내려준다. */
+    private static Map<BusinessDivision, Long> emptyDivisionCounts() {
+        Map<BusinessDivision, Long> counts = new EnumMap<>(BusinessDivision.class);
+        for (BusinessDivision division : BusinessDivision.values()) {
+            counts.put(division, 0L);
+        }
+        return counts;
     }
 
     /** 상세. 좌표는 저장 당시 값이며 재계산하지 않는다. */
@@ -284,36 +299,22 @@ public class PositioningMapService {
         return analysis == null ? null : analysis.getOverallScore();
     }
 
-    /**
-     * 최신 실행 하나를 고른 뒤 그 실행의 좌표만 읽는다.
-     *
-     * <p>실행이 다르면 {@code formulaVersion}이 다르고, 서로 다른 버전의 좌표는 같은 지도에
-     * 그릴 수 없다. 그래서 Block마다 각자의 최신 좌표를 모으지 않는다.</p>
-     */
     private Placements resolvePlacements(List<Long> blockIds) {
-        CompetitivePositioningRun run = runRepository.findFirstByOrderByGeneratedAtDescIdDesc().orElse(null);
-        if (run == null) {
-            return new Placements(Map.of(), null);
-        }
-
         Map<Long, Placement> byBlockId = new LinkedHashMap<>();
-        for (CompetitivePositioningCoordinate coordinate
-                : coordinateRepository.findByRunIdAndBlockIdIn(run.getId(), blockIds)) {
-            byBlockId.put(coordinate.getBlock().getId(), toPlacement(coordinate));
+        for (BlockDetailSnapshot snapshot : blockDetailSnapshotRepository.findLatestByBlockIds(blockIds)) {
+            byBlockId.put(snapshot.getBlock().getId(), toPlacement(snapshot));
         }
-        return new Placements(byBlockId, run.getFormulaVersion());
+        return new Placements(byBlockId, COORDINATE_FORMULA_VERSION);
     }
 
-    private Placement toPlacement(CompetitivePositioningCoordinate coordinate) {
-        PositioningCoordinateStatus status = PositioningCoordinateStatus.from(coordinate.getStatus());
-        boolean ready = coordinate.getStatus() == CoordinateStatus.READY
-                || coordinate.getStatus() == CoordinateStatus.READY_PARTIAL_BASIS;
-        // LOW_ACTIVITY는 X만 유효해 2차원 지도에 올릴 수 없고, 결핍 기준값이 없어 Y가 비는
-        // 경우도 있다. 어느 쪽이든 좌표 한 쌍이 서지 않으므로 배치 대상이 아니다.
-        if (!ready || coordinate.getMarketActivityX() == null || coordinate.getLgDeficitY() == null) {
-            return new Placement(status, null, null);
+    private Placement toPlacement(BlockDetailSnapshot snapshot) {
+        if (snapshot.getMarketScore() == null || snapshot.getLgOpportunityScore() == null) {
+            return UNAVAILABLE_PLACEMENT;
         }
-        return new Placement(status, toAxis(coordinate.getMarketActivityX()), toAxis(coordinate.getLgDeficitY()));
+        return new Placement(
+                PositioningCoordinateStatus.READY,
+                toAxis(snapshot.getMarketScore()),
+                toAxis(snapshot.getLgOpportunityScore()));
     }
 
     private BigDecimal toAxis(BigDecimal value) {

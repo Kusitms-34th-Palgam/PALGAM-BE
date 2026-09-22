@@ -22,12 +22,19 @@ public interface PositioningMapBlockRepository extends JpaRepository<Positioning
     @Query("delete from PositioningMapBlock pmb where pmb.positioningMap.id = :mapId")
     void deleteByPositioningMapId(@Param("mapId") Long mapId);
 
-    /** 목록 조회의 맵별 Block 수. 맵마다 따로 세지 않고 한 번에 모아 센다. */
+    /**
+     * 목록 조회의 맵별·사업부별 Block 수.
+     *
+     * <p>맵마다 따로 세지 않고 한 번에 모아 센다. 총 개수는 사업부가 {@code NOT NULL}이므로
+     * 이 집계의 합과 같다. 같은 것을 두 번 세지 않는다.</p>
+     */
     @Query("""
-            select new com.palgam.domain.user.PositioningMapBlockCount(pmb.positioningMap.id, count(pmb))
+            select new com.palgam.domain.user.PositioningMapDivisionCount(
+                pmb.positioningMap.id, pmb.block.businessDivision, count(pmb))
             from PositioningMapBlock pmb
             where pmb.positioningMap.id in :mapIds
-            group by pmb.positioningMap.id
+            group by pmb.positioningMap.id, pmb.block.businessDivision
             """)
-    List<PositioningMapBlockCount> countByPositioningMapIds(@Param("mapIds") Collection<Long> mapIds);
+    List<PositioningMapDivisionCount> countByPositioningMapIdsGroupedByDivision(
+            @Param("mapIds") Collection<Long> mapIds);
 }
