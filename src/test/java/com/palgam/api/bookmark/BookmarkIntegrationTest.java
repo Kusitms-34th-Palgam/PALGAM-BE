@@ -8,8 +8,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.palgam.TestcontainersConfiguration;
-import com.palgam.domain.analysis.BlockAnalysis;
-import com.palgam.domain.analysis.BlockAnalysisRepository;
 import com.palgam.domain.collection.Block;
 import com.palgam.domain.collection.BlockRepository;
 import com.palgam.domain.common.BusinessDivision;
@@ -52,9 +50,6 @@ class BookmarkIntegrationTest {
     private BlockRepository blockRepository;
 
     @Autowired
-    private BlockAnalysisRepository blockAnalysisRepository;
-
-    @Autowired
     private JdbcTemplate jdbcTemplate;
 
     private User seededUser;
@@ -73,9 +68,7 @@ class BookmarkIntegrationTest {
         robotVacuum = blockRepository.save(new Block(
                 "로봇팔 청소기", "장애물을 치우는 로봇청소기", BusinessDivision.LIVING_SOLUTION,
                 JsonNodeFactory.instance.arrayNode().add("robot_vacuum").add("로봇팔")));
-        blockAnalysisRepository.save(new BlockAnalysis(
-                robotVacuum, 1, new BigDecimal("35.71"), new BigDecimal("0.70"),
-                JsonNodeFactory.instance.objectNode().put("note", "lg-connection"), null, null, Instant.now()));
+        insertDetailSnapshot(robotVacuum.getId(), 1, "READY", null, null, "35.71");
 
         washer = blockRepository.save(new Block(
                 "3드럼 세탁기", "분리세탁 지원 세탁기", BusinessDivision.LIVING_SOLUTION,
@@ -110,9 +103,9 @@ class BookmarkIntegrationTest {
     @Transactional
     @DisplayName("각 북마크 항목에 최신 상세 version의 잠정평가 안내를 반환한다")
     void returnsAssessmentNoticeFromLatestDetailSnapshot() throws Exception {
-        insertDetailSnapshot(robotVacuum.getId(), 1, "PARTIAL", null, "이전 잠정평가");
-        insertDetailSnapshot(robotVacuum.getId(), 2, "PARTIAL", null, "최신 잠정평가");
-        insertDetailSnapshot(washer.getId(), 1, "NOT_COMPARABLE", "비교 근거 부족", "사용하지 않는 요약");
+        insertDetailSnapshot(robotVacuum.getId(), 2, "PARTIAL", null, "이전 잠정평가", null);
+        insertDetailSnapshot(robotVacuum.getId(), 3, "PARTIAL", null, "최신 잠정평가", null);
+        insertDetailSnapshot(washer.getId(), 1, "NOT_COMPARABLE", "비교 근거 부족", "사용하지 않는 요약", null);
 
         mockMvc.perform(post("/api/blocks/{blockId}/bookmark", robotVacuum.getId())
                         .header("Authorization", "Bearer " + accessToken))
@@ -134,9 +127,7 @@ class BookmarkIntegrationTest {
     @Transactional
     @DisplayName("북마크 항목은 최신 분석 version의 종합점수를 반환한다")
     void returnsOverallScoreFromLatestAnalysisVersion() throws Exception {
-        blockAnalysisRepository.save(new BlockAnalysis(
-                robotVacuum, 2, new BigDecimal("48.25"), BigDecimal.ONE,
-                null, null, null, Instant.now().plusSeconds(1)));
+        insertDetailSnapshot(robotVacuum.getId(), 2, "READY", null, null, "48.25");
         mockMvc.perform(post("/api/blocks/{blockId}/bookmark", robotVacuum.getId())
                         .header("Authorization", "Bearer " + accessToken))
                 .andExpect(status().isOk());
@@ -150,9 +141,7 @@ class BookmarkIntegrationTest {
     @Transactional
     @DisplayName("분석 미산출 점수 null과 측정값 0을 구분한다")
     void distinguishesMissingScoreFromMeasuredZero() throws Exception {
-        blockAnalysisRepository.save(new BlockAnalysis(
-                washer, 1, BigDecimal.ZERO, BigDecimal.ONE,
-                null, null, null, Instant.now()));
+        insertDetailSnapshot(washer.getId(), 1, "READY", null, null, "0.00");
         Block pending = blockRepository.save(new Block(
                 "분석 대기 블록", "아직 분석되지 않음", BusinessDivision.KITCHEN_SOLUTION,
                 JsonNodeFactory.instance.arrayNode()));
@@ -316,15 +305,35 @@ class BookmarkIntegrationTest {
                                       int version,
                                       String status,
                                       String statusReason,
-                                      String overallSummary) {
+                                      String overallSummary,
+                                      String overallScore) {
         Instant now = Instant.now();
         jdbcTemplate.update(
                 """
                 insert into block_detail_snapshot (
                     block_id, version, formula_version, dataset_version, status, status_reason,
-                    overall_summary, historical_cagr_note, channels, related_products,
+                    overall_score, overall_summary,
+                    customer_evidence_score, market_score, market_size_relative_score,
+                    recent_growth_relative_score, forecast_growth_relative_score, fit_score,
+                    competition_gap_score, lg_opportunity_score, technology_fit_score,
+                    customer_channel_fit_score, portfolio_fit_score, gap_status,
+                    historical_cagr_note, channels, related_products,
                     related_technologies, internal_checks, analyzed_at, created_at, updated_at
-                ) values (?, ?, 'detail-v1', 'bookmark-test', ?, ?, ?, '비교 가능한 과거 데이터 없음',
+                ) values (?, ?, 'detail-v1', 'bookmark-test', ?, ?,
+                    cast(? as numeric), ?,
+                    case when ? = 'READY' then 70.00 else null end,
+                    case when ? = 'READY' then 70.00 else null end,
+                    case when ? = 'READY' then 70.00 else null end,
+                    case when ? = 'READY' then 70.00 else null end,
+                    case when ? = 'READY' then 70.00 else null end,
+                    case when ? = 'READY' then 70.00 else null end,
+                    case when ? = 'READY' then 0.00 else null end,
+                    case when ? = 'READY' then 70.00 else null end,
+                    case when ? = 'READY' then 70.00 else null end,
+                    case when ? = 'READY' then 70.00 else null end,
+                    case when ? = 'READY' then 70.00 else null end,
+                    case when ? = 'READY' then 'CONFIRMED' else null end,
+                    '비교 가능한 과거 데이터 없음',
                     '[]'::jsonb, '[]'::jsonb, '[]'::jsonb,
                     case when ? = 'NOT_COMPARABLE'
                          then '{"competitorComparison":"INCOMPLETE"}'::jsonb
@@ -335,7 +344,9 @@ class BookmarkIntegrationTest {
                 version,
                 status,
                 statusReason,
+                overallScore,
                 overallSummary,
+                status, status, status, status, status, status, status, status, status, status, status, status,
                 status,
                 Timestamp.from(now),
                 Timestamp.from(now),

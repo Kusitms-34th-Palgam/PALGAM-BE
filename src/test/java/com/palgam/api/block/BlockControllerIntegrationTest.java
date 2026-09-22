@@ -6,8 +6,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.palgam.TestcontainersConfiguration;
-import com.palgam.domain.analysis.BlockAnalysis;
-import com.palgam.domain.analysis.BlockAnalysisRepository;
 import com.palgam.domain.collection.Block;
 import com.palgam.domain.collection.BlockRepository;
 import com.palgam.domain.common.BusinessDivision;
@@ -42,9 +40,6 @@ class BlockControllerIntegrationTest {
 
     @Autowired
     private BlockRepository blockRepository;
-
-    @Autowired
-    private BlockAnalysisRepository blockAnalysisRepository;
 
     @Autowired
     private UserRepository userRepository;
@@ -238,7 +233,6 @@ class BlockControllerIntegrationTest {
     @DisplayName("목록과 상세는 legacy 분석이 아니라 최신 상세 스냅샷 Overall을 반환한다")
     void listAndDetailUseSnapshotInsteadOfLegacyAnalysis() throws Exception {
         Block roborock = saveBlock("Roborock Saros Z70");
-        saveAnalysis(roborock, 4, new BigDecimal("35.71"), BigDecimal.ONE);
         insertReadySnapshot(roborock, 1, "37.78", "2026-09-18T00:00:00Z");
         Block philips = saveBlock("Philips Hue");
         insertReadySnapshot(philips, 1, "83.89", "2026-09-18T00:00:00Z");
@@ -446,18 +440,6 @@ class BlockControllerIntegrationTest {
                 "조회 테스트 fixture",
                 BusinessDivision.LIVING_SOLUTION,
                 JsonNodeFactory.instance.arrayNode().add("키워드")));
-    }
-
-    private void saveAnalysis(Block block, int version, BigDecimal overallScore, BigDecimal coverage) {
-        blockAnalysisRepository.save(new BlockAnalysis(
-                block,
-                version,
-                overallScore,
-                coverage,
-                null,
-                JsonNodeFactory.instance.arrayNode(),
-                JsonNodeFactory.instance.arrayNode(),
-                Instant.parse("2026-09-12T13:15:06Z")));
     }
 
     private void insertReadySnapshot(Block block, int version, String overallScore, String analyzedAt) {

@@ -14,7 +14,7 @@
 
 1. 클라이언트가 `Authorization: Bearer <accessToken>`과 함께 `GET /api/users/me/recent-signals` 요청(선택적으로 `businessDivision` 쿼리 파라미터 포함)
 2. `businessDivision`이 주어지면 그 사업부의 Block으로 먼저 필터링한 뒤, 서버가 accessToken의 subject(userId)로 `recent_block_view`를 `viewed_at` 내림차순 최신 20개 조회. 주어지지 않으면 필터링 없이 전체 사업부 대상으로 동일하게 조회
-3. 각 항목에 Block 정보(title/businessDivision/keywords) + 최신 BlockAnalysis의 overallScore + 현재 사용자의 북마크 여부를 합쳐 반환
+3. 각 항목에 Block 정보(title/businessDivision/keywords) + 최신 BlockDetailSnapshot의 overallScore + 현재 사용자의 북마크 여부를 합쳐 반환
 
 ## API 계약
 
@@ -62,7 +62,7 @@ Header: `Authorization: Bearer <accessToken>`
 | `data[]` | (필터링됐다면 그 사업부 기록 중) 최신 20개, `viewed_at` 내림차순(가장 최근 본 것이 먼저) |
 | `businessDivision` 쿼리 파라미터 | 지정하면 그 사업부의 Block만 대상으로 **먼저 필터링한 뒤** 그 안에서 최신 20개를 뽑는다(전체 최신 20개를 뽑고 나서 거르는 게 아니다) |
 | `data[].businessDivision` | 그 Block의 사업부 코드. 응답에 `relationType`은 내려가지 않는다 |
-| `data[].overallScore` | 해당 Block의 최신 버전 BlockAnalysis 점수. 분석이 없거나 미산출이면 `null` (`0`과 다름) |
+| `data[].overallScore` | 해당 Block의 최신 버전 BlockDetailSnapshot 점수. 분석이 없거나 미산출이면 `null` (`0`과 다름) |
 | `data[].isBookmarked` | 요청한 사용자 기준 북마크 여부(다른 사용자의 북마크는 반영 안 됨) |
 | `data[].viewedAt` | 마지막으로 그 Block을 본 시각. 같은 Block을 다시 보면 갱신되고 목록 순서도 그만큼 앞으로 온다(재삽입이 아니라 UPSERT) |
 
