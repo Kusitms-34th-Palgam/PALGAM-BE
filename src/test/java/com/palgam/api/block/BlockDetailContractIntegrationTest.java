@@ -335,19 +335,19 @@ class BlockDetailContractIntegrationTest {
 
     @Test
     @Transactional
-    @DisplayName("필수 입력이 빠진 PARTIAL 상세는 산출하지 않은 점수를 null로 반환한다")
-    void returnsPartialWithoutSubstitutingMissingValues() throws Exception {
+    @DisplayName("PARTIAL 상세는 측정된 구성요소만으로 산출한 Overall을 반환한다")
+    void returnsPartialOverallFromMeasuredComponents() throws Exception {
         Block block = saveBlock("일부 입력만 있는 블록");
         long snapshotId = jdbcTemplate.queryForObject(
                 """
                 insert into block_detail_snapshot (
                     block_id, version, formula_version, dataset_version, status, status_reason,
-                    customer_evidence_score, market_size_relative_score, historical_cagr_note,
+                    overall_score, customer_evidence_score, market_size_relative_score, historical_cagr_note,
                     channels, related_products, related_technologies, internal_checks,
                     analyzed_at, created_at, updated_at
                 ) values (
                     ?, 1, 'detail-v1', 'partial-fixture-v1', 'PARTIAL', '시장 성장 입력 미완료',
-                    42.00, 55.00, '비교 가능한 과거 데이터 없음',
+                    42.00, 42.00, 55.00, '비교 가능한 과거 데이터 없음',
                     '[]'::jsonb, '[]'::jsonb, '[]'::jsonb, '{}'::jsonb,
                     ?, ?, ?
                 ) returning id
@@ -363,7 +363,7 @@ class BlockDetailContractIntegrationTest {
                         .header(HttpHeaders.AUTHORIZATION, bearer()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.overall.status").value("PARTIAL"))
-                .andExpect(jsonPath("$.data.overall.score").doesNotExist())
+                .andExpect(jsonPath("$.data.overall.score").value(42.0))
                 .andExpect(jsonPath("$.data.customerEvidence.score").value(42.0))
                 .andExpect(jsonPath("$.data.market.score").doesNotExist())
                 .andExpect(jsonPath("$.data.market.historicalCagr").doesNotExist())

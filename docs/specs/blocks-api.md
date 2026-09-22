@@ -332,15 +332,16 @@ V9/V10 legacy 근거는 신규 분류 컬럼을 `null`로 유지한다. 이 경�
 
 `E5`·`M`·`O`·`Overall`은 모두 `0`~`100`이다. Spring은 저장된 점수를 그대로 반환하고 재산출하지 않는다.
 
-- `E5 = 고객 근거 5축 평균`
-- `M = 0.50 × 시장규모 상대점수 + 0.25 × 최근성장 상대점수 + 0.25 × 전망성장 상대점수`
-- `Overall = mean(E5, M, O)`
+- `E5 = 고객 근거의 확인된 축 평균`
+- `M = 0.50 × 시장규모 절대점수 + 0.25 × 최근성장 절대점수 + 0.25 × 전망성장 절대점수`
+- `O = 공개 경쟁사 기능 확인 결과의 절대 기회도(0/25/50/75/100)`
+- `Overall = mean(측정된 E5, M, O)`
 
 V11 absolute-v2 스냅샷은 `O`(공개 `lgOpportunity.score`)를 **reviewed LG/경쟁사 capability evidence에서 직접 확정해 저장**한다. 적재 트랜잭션이 `assert_block_lg_opportunity_provenance_complete()`로 그 근거 완결성을 검증한다. **폐기된 `O = F × 경쟁공백 / 100`은 현재 V11 적재 규칙이 아니다.**
 
 `gap_status IS NULL`인 V9/V10 legacy snapshot은 V11 provenance 자식이 없어 당시의 F 기반 적재 제약(`F`와 경쟁공백이 모두 있어야 `O`를 가진다)을 그대로 유지한다. `F`(`fit_score`·`technology_fit_score`·`customer_channel_fit_score`·`portfolio_fit_score`)는 legacy 행의 필드이며 신규 V11 행에서는 `O`의 산출 입력이 아니다. legacy 제약은 `persistence-erd.md`의 `블록 상세 프로토타입 스냅샷`·V11 절에 있다.
 
-Python이 이 값을 산출해 저장하고 Spring은 그대로 반환한다. 결측을 0으로 대치하지 않는다. 필수 입력이 없으면 해당 결과와 Overall은 `null`이고 `PARTIAL`이다. 과거 CAGR을 구할 수 없으면 `historicalCagr=null`과 사유가 있는 `historicalCagrNote`를 함께 반환한다. 경쟁 비교가 불완전하면 경쟁공백, O, Overall은 `null`이며 상태는 `NOT_COMPARABLE`이다. `0.00`은 실제 측정값이다.
+Python이 이 값을 산출해 저장하고 Spring은 그대로 반환한다. 결측을 0으로 대치하지 않는다. `PARTIAL`은 확인된 E5·M·O만 평균낸 잠정 Overall을 가질 수 있고, 셋 모두 없을 때만 Overall은 `null`이다. `READY`는 세 구성요소가 모두 있는 완결 상태다. 과거 CAGR을 구할 수 없으면 `historicalCagr=null`과 사유가 있는 `historicalCagrNote`를 함께 반환한다. 경쟁 비교가 불완전해 O가 `null`이어도 E5 또는 M이 있으면 PARTIAL Overall을 반환한다. `0.00`은 실제 측정값이다.
 
 - mock data
 
