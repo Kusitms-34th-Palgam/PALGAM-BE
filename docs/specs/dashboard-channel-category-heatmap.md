@@ -6,14 +6,14 @@
 
 ## 개요
 
-대시보드 히트맵 위젯용. 어떤 채널에서 어떤 메가트렌드 신호가 몰리는지 메가트렌드×채널 교차 집계를 보여준다. 행은 연결된 Block이 가장 많은 MegaTrend 상위 5개, 열은 근거(`BlockEvidence`)가 가장 많은 Channel 상위 6개다. 기간 필터는 없다 — 전체 기간 누적(`docs/specs/persistence-erd.md` 17~19행의 히트맵 집계 규칙을 그대로 따른다).
+대시보드 히트맵 위젯용. 어떤 채널에서 어떤 메가트렌드 신호가 몰리는지 메가트렌드×채널 교차 집계를 보여준다. 행은 연결된 Block이 가장 많은 MegaTrend 상위 5개, 열은 최신 상세 스냅샷의 고객 근거(`BlockCustomerEvidence`)가 가장 많은 Channel 상위 6개다. 기간 필터는 없다 — 전체 기간 누적(`docs/specs/persistence-erd.md` 17~19행의 히트맵 집계 규칙을 그대로 따른다).
 
 ## 동작
 
 1. 클라이언트가 `Authorization: Bearer <accessToken>`과 함께 `GET /api/dashboard/channel-category-heatmap` 요청
 2. 서버가 `BlockMegaTrend`로 연결된 distinct Block 수(채널 무관 전체 집계) 기준 MegaTrend 상위 5개를 행 후보로 선정
-3. `BlockEvidence`가 하나 이상 있는 distinct Block 수(메가트렌드 무관 전체 집계) 기준 Channel 상위 6개를 열 후보로 선정
-4. 각 셀(행×열)은 해당 MegaTrend에 연결되고 해당 Channel에 근거가 있는 distinct Block 수
+3. 최신 `BlockDetailSnapshot`에 `BlockCustomerEvidence`가 하나 이상 있는 distinct Block 수(메가트렌드 무관 전체 집계) 기준 Channel 상위 6개를 열 후보로 선정
+4. 각 셀(행×열)은 해당 MegaTrend에 연결되고 최신 `BlockDetailSnapshot`에서 해당 Channel에 고객 근거가 있는 distinct Block 수
 5. `rowTotal`/`columnTotals[].total`은 그 행/열에 표시되는 **셀 값들의 합**이다(2/3번의 전체 집계값이 아니다). 이 합산값 기준으로 행/열을 내림차순 정렬해 최종 순서를 정한다
 
 ## API 계약
@@ -65,7 +65,7 @@ Query/Path Params, Request Body 없음.
 |---|---|
 | `data.rows[].rowTotal` | 그 행에 표시되는 `cells[].count` 값들의 **합**(6개 채널 셀 전부 더한 값) |
 | `data.columnTotals[].total` | 그 열에 표시되는 `cells[].count` 값들의 **합**(5개 메가트렌드 행 전부 더한 값) |
-| `data.rows[].cells[].count` | 그 MegaTrend에 연결되고 **그 Channel에도** 근거가 있는 distinct Block 수 |
+| `data.rows[].cells[].count` | 그 MegaTrend에 연결되고 **그 Channel에도** 최신 상세 스냅샷 고객 근거가 있는 distinct Block 수 |
 | "상위 5개/6개" **선정** | MegaTrend/Channel 각각 채널·메가트렌드 무관 전체 distinct Block 수 내림차순으로 후보를 고른다. 동률이면 별도 기준 없이 DB가 정한 순서를 그대로 쓴다. 상위 밖 항목은 아예 표시하지 않는다 |
 | 응답의 행/열 **정렬** | 위에서 계산한 `rowTotal`/`columnTotals[].total`(셀 합산값) 내림차순 — 선정 기준(전체 집계)과 다를 수 있다 |
 | 집계 기간 | 전체 기간 누적. 최근 N주 같은 기간 제한 없음 |

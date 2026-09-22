@@ -1,5 +1,6 @@
 package com.palgam.domain.collection;
 
+import com.palgam.domain.analysis.BlockDetailSnapshot;
 import com.palgam.domain.common.BusinessDivision;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -68,38 +69,38 @@ public interface BlockRepository extends JpaRepository<Block, Long> {
             @Param("start") Instant start, @Param("end") Instant end);
 
     /**
-     * 대시보드 주목할 시드 순위용. 최신 분석에 {@code overallScore}가 있는 Block만 대상이다
+     * 대시보드 주목할 시드 순위용. 최신 상세 스냅샷에 {@code overallScore}가 있는 Block만 대상이다
      * (미산출 Block은 순위에 아예 안 넣는다 — "높은 점수 상위 4개"에 점수 없는 게 낄 수 없다).
      * {@code businessDivision}이 {@code null}이면 전체 사업부를 대상으로 한다.
      */
     @Query("""
-            select new com.palgam.domain.collection.BlockTopSignalRow(b.id, b.title, b.businessDivision, ba.overallScore)
+            select new com.palgam.domain.collection.BlockTopSignalRow(b.id, b.title, b.businessDivision, s.overallScore)
             from Block b
-            join BlockAnalysis ba on ba.block = b
-              and ba.version = (
-                  select max(latest.version) from BlockAnalysis latest where latest.block = b
+            join BlockDetailSnapshot s on s.block = b
+              and s.version = (
+                  select max(latest.version) from BlockDetailSnapshot latest where latest.block = b
               )
-            where ba.overallScore is not null
+            where s.overallScore is not null
               and (:businessDivision is null or b.businessDivision = :businessDivision)
-            order by ba.overallScore desc, b.id desc
+            order by s.overallScore desc, b.id desc
             """)
     List<BlockTopSignalRow> findTopByLatestOverallScore(
             @Param("businessDivision") BusinessDivision businessDivision, Pageable pageable);
 
     /**
-     * 주어진 Block들에 대해, 어떤 시점({@code asOf}) 기준으로 "그때까지의 최신" 분석의
-     * {@code overallScore}. 그 시점보다 나중에 생긴 분석은 무시한다 — 7일 전 대비 증감
-     * 계산에 쓴다. 그 시점 이전에 분석 이력이 없는 Block은 결과에서 빠진다(호출 측에서
+     * 주어진 Block들에 대해, 어떤 시점({@code asOf}) 기준으로 "그때까지의 최신" 스냅샷의
+     * {@code overallScore}. 그 시점보다 나중에 생긴 스냅샷은 무시한다 — 7일 전 대비 증감
+     * 계산에 쓴다. 그 시점 이전에 스냅샷 이력이 없는 Block은 결과에서 빠진다(호출 측에서
      * null로 취급).
      */
     @Query("""
-            select new com.palgam.domain.collection.BlockScoreAsOf(ba.block.id, ba.overallScore)
-            from BlockAnalysis ba
-            where ba.block.id in :blockIds
-              and ba.analyzedAt <= :asOf
-              and ba.version = (
-                  select max(latest.version) from BlockAnalysis latest
-                  where latest.block.id = ba.block.id and latest.analyzedAt <= :asOf
+            select new com.palgam.domain.collection.BlockScoreAsOf(s.block.id, s.overallScore)
+            from BlockDetailSnapshot s
+            where s.block.id in :blockIds
+              and s.analyzedAt <= :asOf
+              and s.version = (
+                  select max(latest.version) from BlockDetailSnapshot latest
+                  where latest.block.id = s.block.id and latest.analyzedAt <= :asOf
               )
             """)
     List<BlockScoreAsOf> findLatestScoreAsOf(@Param("blockIds") List<Long> blockIds, @Param("asOf") Instant asOf);
@@ -132,28 +133,28 @@ public interface BlockRepository extends JpaRepository<Block, Long> {
     @Query("select count(b) from Block b where b.createdAt >= :start and b.createdAt < :end")
     long countCreatedBetween(@Param("start") Instant start, @Param("end") Instant end);
 
-    /** 대시보드 요약용. 최신 분석의 {@code overallScore}가 {@code threshold} 이상인 Block 수(지금 시점). */
+    /** 대시보드 요약용. 최신 상세 스냅샷의 {@code overallScore}가 {@code threshold} 이상인 Block 수(지금 시점). */
     @Query("""
             select count(b) from Block b
-            join BlockAnalysis ba on ba.block = b
-              and ba.version = (select max(latest.version) from BlockAnalysis latest where latest.block = b)
-            where ba.overallScore >= :threshold
+            join BlockDetailSnapshot s on s.block = b
+              and s.version = (select max(latest.version) from BlockDetailSnapshot latest where latest.block = b)
+            where s.overallScore >= :threshold
             """)
     long countByLatestOverallScoreGreaterThanEqual(@Param("threshold") BigDecimal threshold);
 
     /**
-     * 대시보드 요약용. {@code asOf} 시점까지의 최신 분석의 {@code overallScore}가
+     * 대시보드 요약용. {@code asOf} 시점까지의 최신 상세 스냅샷의 {@code overallScore}가
      * {@code threshold} 이상인 Block 수 — 전주 대비 증감 계산의 기준값(지난주 스냅샷)이다.
      */
     @Query("""
             select count(b) from Block b
-            join BlockAnalysis ba on ba.block = b
-              and ba.analyzedAt <= :asOf
-              and ba.version = (
-                  select max(latest.version) from BlockAnalysis latest
+            join BlockDetailSnapshot s on s.block = b
+              and s.analyzedAt <= :asOf
+              and s.version = (
+                  select max(latest.version) from BlockDetailSnapshot latest
                   where latest.block = b and latest.analyzedAt <= :asOf
               )
-            where ba.overallScore >= :threshold
+            where s.overallScore >= :threshold
             """)
     long countByScoreAsOfGreaterThanEqual(@Param("threshold") BigDecimal threshold, @Param("asOf") Instant asOf);
 
@@ -161,30 +162,30 @@ public interface BlockRepository extends JpaRepository<Block, Long> {
      * 대시보드 요약용. {@code laterAsOf} 시점 기준 최신 {@code overallScore}가
      * {@code earlierAsOf} 시점 기준 최신 {@code overallScore}보다 큰 Block 수(급상승).
      * {@code laterAsOf}에 지금 시각을 넘기면 "지금 기준"이 된다. 두 시점 중 하나라도
-     * 그 이전 분석 이력이 없는 Block(신규 Block)은 비교 대상이 없어 자동으로 빠진다.
+     * 그 이전 스냅샷 이력이 없는 Block(신규 Block)은 비교 대상이 없어 자동으로 빠진다.
      */
     @Query("""
             select count(b) from Block b
-            join BlockAnalysis laterAnalysis on laterAnalysis.block = b
-              and laterAnalysis.analyzedAt <= :laterAsOf
-              and laterAnalysis.version = (
-                  select max(l.version) from BlockAnalysis l where l.block = b and l.analyzedAt <= :laterAsOf
+            join BlockDetailSnapshot laterSnapshot on laterSnapshot.block = b
+              and laterSnapshot.analyzedAt <= :laterAsOf
+              and laterSnapshot.version = (
+                  select max(l.version) from BlockDetailSnapshot l where l.block = b and l.analyzedAt <= :laterAsOf
               )
-            join BlockAnalysis earlierAnalysis on earlierAnalysis.block = b
-              and earlierAnalysis.analyzedAt <= :earlierAsOf
-              and earlierAnalysis.version = (
-                  select max(l.version) from BlockAnalysis l where l.block = b and l.analyzedAt <= :earlierAsOf
+            join BlockDetailSnapshot earlierSnapshot on earlierSnapshot.block = b
+              and earlierSnapshot.analyzedAt <= :earlierAsOf
+              and earlierSnapshot.version = (
+                  select max(l.version) from BlockDetailSnapshot l where l.block = b and l.analyzedAt <= :earlierAsOf
               )
-            where laterAnalysis.overallScore > earlierAnalysis.overallScore
+            where laterSnapshot.overallScore > earlierSnapshot.overallScore
             """)
     long countRisingBetween(@Param("earlierAsOf") Instant earlierAsOf, @Param("laterAsOf") Instant laterAsOf);
 
-    /** 대시보드 요약 점수 분포용. 최신 분석에 {@code overallScore}가 있는 Block 전부의 점수. */
+    /** 대시보드 요약 점수 분포용. 최신 상세 스냅샷에 {@code overallScore}가 있는 Block 전부의 점수. */
     @Query("""
-            select ba.overallScore from Block b
-            join BlockAnalysis ba on ba.block = b
-              and ba.version = (select max(latest.version) from BlockAnalysis latest where latest.block = b)
-            where ba.overallScore is not null
+            select s.overallScore from Block b
+            join BlockDetailSnapshot s on s.block = b
+              and s.version = (select max(latest.version) from BlockDetailSnapshot latest where latest.block = b)
+            where s.overallScore is not null
             """)
     List<BigDecimal> findAllLatestOverallScores();
 
@@ -194,10 +195,10 @@ public interface BlockRepository extends JpaRepository<Block, Long> {
      */
     @Query("""
             select b from Block b
-            join BlockAnalysis ba on ba.block = b
-              and ba.version = (select max(latest.version) from BlockAnalysis latest where latest.block = b)
-            where ba.overallScore >= :threshold
-            order by ba.overallScore desc, b.id desc
+            join BlockDetailSnapshot s on s.block = b
+              and s.version = (select max(latest.version) from BlockDetailSnapshot latest where latest.block = b)
+            where s.overallScore >= :threshold
+            order by s.overallScore desc, b.id desc
             """)
     List<Block> findTopByLatestOverallScoreGreaterThanEqual(
             @Param("threshold") BigDecimal threshold, Pageable pageable);

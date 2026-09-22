@@ -236,25 +236,17 @@ class ErdPersistenceIntegrationTest {
     }
 
     @Test
-    @Transactional
-    @DisplayName("같은 Block의 같은 원문 URL 근거는 source_type이 같으면 중복 저장되지 않는다")
-    void enforcesBlockEvidenceUniqueness() {
-        long blockId = insertBlock("evidence uniqueness", null);
-        String sourceUrl = "https://www.instagram.com/popular/washing-machine-drum-cleaning-powder/";
-
-        insertEvidence(blockId, "instagram", "ORIGINAL", sourceUrl);
-        insertEvidence(blockId, "naver_search", "SEARCH_RESULT", sourceUrl);
-
-        assertThat(jdbcTemplate.queryForObject(
-                "select count(*) from block_evidence where block_id = ?",
-                Integer.class,
-                blockId
-        )).isEqualTo(2);
-
-        // A constraint violation aborts the surrounding transaction, so the duplicate attempt
-        // must stay the last statement in this test.
-        assertThatThrownBy(() -> insertEvidence(blockId, "instagram", "ORIGINAL", sourceUrl))
-                .isInstanceOf(DataIntegrityViolationException.class);
+    @DisplayName("V12 마이그레이션으로 레거시 block_analysis, block_axis_assessment, block_evidence 테이블이 삭제된다")
+    void legacyAnalysisAndEvidenceTablesAreDropped() {
+        Integer count = jdbcTemplate.queryForObject(
+                """
+                select count(*) from information_schema.tables
+                where table_schema = 'public'
+                  and table_name in ('block_analysis', 'block_axis_assessment', 'block_evidence')
+                """,
+                Integer.class
+        );
+        assertThat(count).isZero();
     }
 
     @Test
@@ -265,72 +257,6 @@ class ErdPersistenceIntegrationTest {
 
         assertThatThrownBy(() -> insertWeeklyInsight(null, TEST_WEEK, "duplicate"))
                 .isInstanceOf(DataIntegrityViolationException.class);
-    }
-
-    @Test
-    @Transactional
-    @DisplayName("BlockAnalysis의 버전 복합 유일 제약은 같은 Block의 중복 버전을 거부한다")
-    void enforcesAnalysisVersionUniqueness() {
-        long blockId = insertBlock("analysis uniqueness", null);
-        Instant analyzedAt = Instant.now();
-
-        jdbcTemplate.update(
-                """
-                insert into block_analysis
-                    (block_id, version, overall_score, why_trending, competitor_startup, analyzed_at)
-                values (?, ?, ?, cast(? as jsonb), cast(? as jsonb), ?)
-                """,
-                blockId,
-                1,
-                BigDecimal.valueOf(72.50),
-                "[]",
-                "[]",
-                Timestamp.from(analyzedAt)
-        );
-
-        assertThatThrownBy(() -> jdbcTemplate.update(
-                """
-                insert into block_analysis
-                    (block_id, version, overall_score, why_trending, competitor_startup, analyzed_at)
-                values (?, ?, ?, cast(? as jsonb), cast(? as jsonb), ?)
-                """,
-                blockId,
-                1,
-                BigDecimal.valueOf(81.00),
-                "[]",
-                "[]",
-                Timestamp.from(analyzedAt)
-        )).isInstanceOf(DataIntegrityViolationException.class);
-    }
-
-    @Test
-    @Transactional
-    @DisplayName("BlockAnalysis의 coverage는 0~1 범위를 벗어나면 거부하고 NULL은 허용한다")
-    void enforcesAnalysisCoverageRange() {
-        long blockId = insertBlock("analysis coverage", null);
-
-        insertAnalysis(blockId, 1, BigDecimal.valueOf(0.70));
-        insertAnalysis(blockId, 2, null);
-
-        assertThatThrownBy(() -> insertAnalysis(blockId, 3, BigDecimal.valueOf(1.50)))
-                .isInstanceOf(DataIntegrityViolationException.class);
-    }
-
-    private void insertAnalysis(long blockId, int version, BigDecimal coverage) {
-        jdbcTemplate.update(
-                """
-                insert into block_analysis
-                    (block_id, version, overall_score, coverage, why_trending, competitor_startup, analyzed_at)
-                values (?, ?, ?, ?, cast(? as jsonb), cast(? as jsonb), ?)
-                """,
-                blockId,
-                version,
-                BigDecimal.valueOf(54.76),
-                coverage,
-                "[]",
-                "[]",
-                Timestamp.from(Instant.now())
-        );
     }
 
     private long insertBlock(String title, String relationType) {
@@ -364,29 +290,6 @@ class ErdPersistenceIntegrationTest {
                 "[]",
                 externalKey,
                 Timestamp.from(Instant.now()),
-                Timestamp.from(Instant.now())
-        );
-    }
-
-    private void insertEvidence(long blockId, String channelCode, String sourceType, String sourceUrl) {
-        Long channelId = jdbcTemplate.queryForObject(
-                "select id from channel where code = ?",
-                Long.class,
-                channelCode
-        );
-        jdbcTemplate.update(
-                """
-                insert into block_evidence
-                    (block_id, channel_id, source_title, source_url, source_type, content, published_at, collected_at)
-                values (?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                blockId,
-                channelId,
-                "evidence fixture",
-                sourceUrl,
-                sourceType,
-                "excerpt only",
-                null,
                 Timestamp.from(Instant.now())
         );
     }

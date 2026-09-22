@@ -6,8 +6,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.palgam.TestcontainersConfiguration;
-import com.palgam.domain.analysis.BlockAnalysis;
-import com.palgam.domain.analysis.BlockAnalysisRepository;
 import com.palgam.domain.collection.Block;
 import com.palgam.domain.collection.BlockRepository;
 import com.palgam.domain.common.BusinessDivision;
@@ -60,9 +58,6 @@ class DashboardControllerIntegrationTest {
     @Autowired
     private BlockRepository blockRepository;
 
-    @Autowired
-    private BlockAnalysisRepository blockAnalysisRepository;
-
     private String accessToken;
 
     @BeforeEach
@@ -102,15 +97,46 @@ class DashboardControllerIntegrationTest {
         Block block = blockRepository.save(new Block(
                 title, null, businessDivision, JsonNodeFactory.instance.arrayNode()));
         if (score != null) {
-            blockAnalysisRepository.save(new BlockAnalysis(
-                    block, 1, score, new BigDecimal("1.00"), null, null, null, analyzedAt));
+            insertSnapshotWithScore(block.getId(), 1, score, analyzedAt);
         }
         return block;
     }
 
     private void addAnalysisVersion(Block block, int version, BigDecimal score, Instant analyzedAt) {
-        blockAnalysisRepository.save(new BlockAnalysis(
-                block, version, score, new BigDecimal("1.00"), null, null, null, analyzedAt));
+        insertSnapshotWithScore(block.getId(), version, score, analyzedAt);
+    }
+
+    private void insertSnapshotWithScore(long blockId, int version, BigDecimal score, Instant analyzedAt) {
+        jdbcTemplate.update(
+                """
+                insert into block_detail_snapshot (
+                    block_id, version, formula_version, dataset_version, status,
+                    overall_score, customer_evidence_score,
+                    market_score, market_size_relative_score, recent_growth_relative_score,
+                    forecast_growth_relative_score,
+                    lg_opportunity_score, fit_score, competition_gap_score,
+                    technology_fit_score, customer_channel_fit_score, portfolio_fit_score,
+                    gap_status, historical_cagr_note,
+                    channels, related_products, related_technologies, internal_checks,
+                    analyzed_at, created_at, updated_at
+                ) values (
+                    ?, ?, 'dashboard-test-v1', 'dashboard-dataset-v1', 'READY',
+                    ?, 70.00,
+                    70.00, 50.000000, 50.000000,
+                    50.000000,
+                    70.00, 50.000000, 0.00,
+                    50.00, 50.00, 50.00,
+                    'CONFIRMED', '대시보드 테스트 fixture',
+                    '[]'::jsonb, '[]'::jsonb, '[]'::jsonb, '{}'::jsonb,
+                    ?, ?, ?
+                )
+                """,
+                blockId,
+                version,
+                score,
+                Timestamp.from(analyzedAt),
+                Timestamp.from(analyzedAt),
+                Timestamp.from(analyzedAt));
     }
 
     private void createBlockWithKeywords(String title, String... keywords) {

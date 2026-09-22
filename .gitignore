@@ -45,3 +45,7 @@ out/
 
 ### VS Code ###
 .vscode/
+
+### Local CLI & Tooling ###
+.gjc/
+

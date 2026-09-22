@@ -110,7 +110,7 @@ Header: `Authorization: Bearer <accessToken>`
 |---|---|
 | `data.items[].id` | Block의 id (Bookmark 자체의 id 아님) |
 | `data.items[].businessDivision` | Block의 사업부 코드. `LIVING_SOLUTION`/`KITCHEN_SOLUTION`/`BUILTIN_COOKING`/`COMPONENT_SOLUTION` 중 하나 |
-| `data.items[].overallScore` | 최신 version BlockAnalysis의 트렌드 점수. 미산출이면 `null`이며 측정값 `0.00`과 구분한다 |
+| `data.items[].overallScore` | 최신 version BlockDetailSnapshot의 종합 점수. 미산출이면 `null`이며 측정값 `0.00`과 구분한다 |
 | `data.items[].assessmentNotice` | 해당 Block의 최신 상세 잠정평가 안내. 일반 상태는 `overall.summary`, `NOT_COMPARABLE`은 비교 불가 사유이며 상세 스냅샷이 없으면 `null` |
 | `data.totalCount` | `items`의 개수(페이지네이션 없음) |
 
@@ -132,7 +132,7 @@ Header: `Authorization: Bearer <accessToken>`
 - [ ] 존재하지 않는 `blockId`를 해제해도 200을 반환한다
 - [ ] `keyword`로 title/summary/keywords 부분일치 검색이 동작한다
 - [ ] 목록은 최근 북마크한 순서(내림차순)로 반환된다
-- [ ] 각 항목에 사업부와 최신 version의 트렌드 점수가 반환되고, `relationType`과 `lgConnection`은 반환되지 않는다
+- [ ] 각 항목에 사업부와 최신 version의 종합 점수가 반환되고, `relationType`과 `lgConnection`은 반환되지 않는다
 - [ ] 분석 미산출 점수는 `null`, 측정값 `0.00`은 0으로 반환된다
 - [ ] 각 항목의 `assessmentNotice`는 최신 상세 version의 요약을 반환한다
 - [ ] `NOT_COMPARABLE` 항목의 `assessmentNotice`는 `status_reason`, 상세 스냅샷이 없는 항목은 `null`을 반환한다

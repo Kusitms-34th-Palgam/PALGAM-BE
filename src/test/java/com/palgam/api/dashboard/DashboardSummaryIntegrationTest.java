@@ -10,9 +10,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.palgam.TestcontainersConfiguration;
-import com.palgam.domain.analysis.BlockAnalysis;
-import com.palgam.domain.analysis.BlockAnalysisRepository;
-import com.palgam.domain.collection.BlockRepository;
 import com.palgam.domain.common.BusinessDivision;
 import com.palgam.domain.trend.WeeklyInsight;
 import com.palgam.domain.trend.WeeklyInsightRepository;
@@ -64,12 +61,6 @@ class DashboardSummaryIntegrationTest {
     private JdbcTemplate jdbcTemplate;
 
     @Autowired
-    private BlockRepository blockRepository;
-
-    @Autowired
-    private BlockAnalysisRepository blockAnalysisRepository;
-
-    @Autowired
     private WeeklyInsightRepository weeklyInsightRepository;
 
     @MockitoBean
@@ -118,9 +109,37 @@ class DashboardSummaryIntegrationTest {
     }
 
     private void addAnalysis(String blockTitle, int version, BigDecimal score, Instant analyzedAt) {
-        blockAnalysisRepository.save(new BlockAnalysis(
-                blockRepository.getReferenceById(blockIdByTitle(blockTitle)),
-                version, score, new BigDecimal("1.00"), null, null, null, analyzedAt));
+        Long blockId = blockIdByTitle(blockTitle);
+        jdbcTemplate.update(
+                """
+                insert into block_detail_snapshot (
+                    block_id, version, formula_version, dataset_version, status,
+                    overall_score, customer_evidence_score,
+                    market_score, market_size_relative_score, recent_growth_relative_score,
+                    forecast_growth_relative_score,
+                    lg_opportunity_score, fit_score, competition_gap_score,
+                    technology_fit_score, customer_channel_fit_score, portfolio_fit_score,
+                    gap_status, historical_cagr_note,
+                    channels, related_products, related_technologies, internal_checks,
+                    analyzed_at, created_at, updated_at
+                ) values (
+                    ?, ?, 'dashboard-summary-test-v1', 'dashboard-dataset-v1', 'READY',
+                    ?, 70.00,
+                    70.00, 50.000000, 50.000000,
+                    50.000000,
+                    70.00, 50.000000, 0.00,
+                    50.00, 50.00, 50.00,
+                    'CONFIRMED', '대시보드 요약 테스트 fixture',
+                    '[]'::jsonb, '[]'::jsonb, '[]'::jsonb, '{}'::jsonb,
+                    ?, ?, ?
+                )
+                """,
+                blockId,
+                version,
+                score,
+                Timestamp.from(analyzedAt),
+                Timestamp.from(analyzedAt),
+                Timestamp.from(analyzedAt));
     }
 
     @Test

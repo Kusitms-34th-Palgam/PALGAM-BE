@@ -10,8 +10,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.palgam.TestcontainersConfiguration;
-import com.palgam.domain.analysis.BlockAnalysis;
-import com.palgam.domain.analysis.BlockAnalysisRepository;
 import com.palgam.domain.collection.Block;
 import com.palgam.domain.collection.BlockRepository;
 import com.palgam.domain.common.BusinessDivision;
@@ -60,9 +58,6 @@ class PositioningMapControllerIntegrationTest {
     private BlockRepository blockRepository;
 
     @Autowired
-    private BlockAnalysisRepository blockAnalysisRepository;
-
-    @Autowired
     private UserRepository userRepository;
 
     @Autowired
@@ -92,9 +87,8 @@ class PositioningMapControllerIntegrationTest {
     void previewReturnsScaledCoordinatesInRequestOrder() throws Exception {
         Block first = saveBlock("좌표 있는 블록");
         Block second = saveBlock("좌표 있는 블록 2");
-        saveAnalysis(second, BigDecimal.valueOf(96.00));
         insertDetailSnapshot(first.getId(), 1, "100.00", "39.45");
-        insertDetailSnapshot(second.getId(), 1, "84.68", "0.00");
+        insertDetailSnapshot(second.getId(), 1, "84.68", "0.00", "96.00");
 
         mockMvc.perform(preview(second.getId(), first.getId()))
                 .andExpect(status().isOk())
@@ -463,28 +457,38 @@ class PositioningMapControllerIntegrationTest {
      * 고정하고 {@code overall_score}는 비워 둔다.</p>
      */
     private void insertDetailSnapshot(long blockId, int version, String marketScore, String lgOpportunityScore) {
+        insertDetailSnapshot(blockId, version, marketScore, lgOpportunityScore, null);
+    }
+
+    private void insertDetailSnapshot(long blockId, int version, String marketScore, String lgOpportunityScore, String overallScore) {
         Instant analyzedAt = GENERATED_AT.plusSeconds(version);
         BigDecimal market = marketScore == null ? null : new BigDecimal(marketScore);
         BigDecimal opportunity = lgOpportunityScore == null ? null : new BigDecimal(lgOpportunityScore);
         BigDecimal marketInput = market == null ? null : new BigDecimal("50.000000");
         BigDecimal opportunityInput = opportunity == null ? null : new BigDecimal("50.000000");
+        BigDecimal overall = overallScore == null ? null : new BigDecimal(overallScore);
+        String status = overall != null ? "READY" : "PARTIAL";
+        BigDecimal gapScore = "READY".equals(status) ? BigDecimal.ZERO : opportunityInput;
         jdbcTemplate.update(
                 """
                 insert into block_detail_snapshot (
                     block_id, version, formula_version, dataset_version, status,
+                    overall_score, customer_evidence_score,
                     market_score, market_size_relative_score, recent_growth_relative_score,
                     forecast_growth_relative_score,
                     lg_opportunity_score, fit_score, competition_gap_score,
                     technology_fit_score, customer_channel_fit_score, portfolio_fit_score,
-                    historical_cagr_note,
+                    gap_status, historical_cagr_note,
                     channels, related_products, related_technologies, internal_checks,
                     analyzed_at, created_at, updated_at
                 ) values (
-                    ?, ?, 'absolute-v2', 'positioning-regression-v1', 'PARTIAL',
+                    ?, ?, 'absolute-v2', 'positioning-regression-v1', ?,
+                    ?, case when ? = 'READY' then 70.00 else null end,
                     ?, ?, ?,
                     ?,
                     ?, ?, ?,
                     ?, ?, ?,
+                    case when ? = 'READY' then 'CONFIRMED' else null end,
                     '포지셔닝 테스트 fixture',
                     '[]'::jsonb, '[]'::jsonb, '[]'::jsonb, '{}'::jsonb,
                     ?, ?, ?
@@ -492,16 +496,20 @@ class PositioningMapControllerIntegrationTest {
                 """,
                 blockId,
                 version,
+                status,
+                overall,
+                status,
                 market,
                 marketInput,
                 marketInput,
                 marketInput,
                 opportunity,
                 opportunityInput,
+                gapScore,
                 opportunityInput,
                 opportunityInput,
                 opportunityInput,
-                opportunityInput,
+                status,
                 Timestamp.from(analyzedAt),
                 Timestamp.from(analyzedAt),
                 Timestamp.from(analyzedAt));
@@ -517,18 +525,6 @@ class PositioningMapControllerIntegrationTest {
                 "포지셔닝 맵 fixture",
                 businessDivision,
                 JsonNodeFactory.instance.arrayNode().add("키워드")));
-    }
-
-    private void saveAnalysis(Block block, BigDecimal overallScore) {
-        blockAnalysisRepository.save(new BlockAnalysis(
-                block,
-                1,
-                overallScore,
-                BigDecimal.valueOf(1.00),
-                null,
-                JsonNodeFactory.instance.arrayNode(),
-                JsonNodeFactory.instance.arrayNode(),
-                Instant.parse("2026-09-12T13:15:06Z")));
     }
 
     private String bearer() {
