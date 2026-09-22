@@ -64,14 +64,14 @@ public class BlockController {
 
     @GetMapping("/counts")
     @Operation(
-            summary = "연관성 유형별 블록 개수 조회",
+            summary = "사업부별 블록 개수 조회",
             description = """
-                    LG 연관성 유형별 블록 수를 반환한다. 0건인 유형도 생략하지 않는다.
-                    연관성이 정해지지 않은 블록은 UNCLASSIFIED로만 집계한다.
+                    사업부별 블록 수를 반환한다. 0건인 사업부도 생략하지 않는다.
+                    businessDivision은 NOT NULL이므로 미분류 집계 키가 없고 counts의 합은 totalCount와 같다.
                     """)
     @SecurityRequirement(name = "bearerAuth")
     public ApiResponse<BlockCountsResponse> countBlocks() {
-        return ApiResponse.ok(blockQueryService.countByRelationType());
+        return ApiResponse.ok(blockQueryService.countByBusinessDivision());
     }
 
     @GetMapping("/{blockId}")
@@ -80,6 +80,8 @@ public class BlockController {
             description = """
                     고객 근거, 시장, LG 기회도를 한 번에 조회한다.
                     상세 스냅샷이 없어도 PENDING 상태로 200 응답한다.
+                    시장 범위와 성장 추이 문구, 성장률 변화는 서버가 결정한다.
+                    growthRateChangePp는 forecastCagr - recentGrowth(%p)이며 두 값이 모두 있을 때만 반환한다.
                     카드 펼침과 접힘은 클라이언트가 처리한다.
                     """,
             responses = @io.swagger.v3.oas.annotations.responses.ApiResponse(
@@ -106,23 +108,41 @@ public class BlockController {
                                             {"name": "COMMITMENT", "score": 69.00, "reason": "구매 의향 근거 확인", "tone": "NEUTRAL"}
                                           ],
                                           "channels": ["naver_blog"],
-                                          "evidence": [{"title": "사용자 불편 근거", "date": "2026-09-01", "summary": "요약", "url": "https://example.com/evidence"}]
+                                          "sourceCounts": [
+                                            {"displayGroup": "COMMUNITY", "label": "커뮤니티", "count": 1,
+                                             "sourceTypes": [{"sourceType": "BLOG_POST", "count": 1}]}
+                                          ],
+                                          "totalEvidenceCount": 1,
+                                          "evidence": [{"title": "사용자 불편 근거", "date": "2026-09-01", "summary": "요약", "url": "https://example.com/evidence", "sourceType": "BLOG_POST", "displayGroup": "COMMUNITY"}]
                                         },
                                         "market": {
                                           "score": 77.50,
                                           "name": "신발 관리 시장",
                                           "scope": "글로벌",
+                                          "taxonomy": "가정용 서비스 로봇 > 로봇청소기",
+                                          "mappingLevel": "product_family",
+                                          "mappingRationale": "시드 제품군과 동일한 로봇청소기 시장 정의를 사용했습니다.",
+                                          "scopeType": "direct",
+                                          "scopeLabel": "일치하는 시장",
+                                          "researchStatus": "complete",
+                                          "geography": "글로벌",
+                                          "currency": "USD",
+                                          "baseYear": 2025,
                                           "currentSize": {"year": 2025, "value": 123.45, "unit": "USD_MILLION"},
                                           "historicalCagr": null,
                                           "historicalCagrNote": "비교 가능한 과거 데이터 없음",
                                           "recentGrowth": 8.4,
                                           "recentGrowthPeriod": "2024-2025",
                                           "forecastCagr": 10.2,
+                                          "growthRateChangePp": 1.8,
+                                          "growthTrend": "ACCELERATING",
+                                          "growthTrendLabel": "가속",
                                           "series": [{"year": 2025, "value": 123.45, "unit": "USD_MILLION"}],
                                           "source": {"name": "시장 보고서", "url": "https://example.com/market"}
                                         },
                                         "lgOpportunity": {
                                           "score": 64.50,
+                                          "gapStatus": "CONFIRMED",
                                           "judgment": "시장 진입 검토",
                                           "technologyFit": 80.00,
                                           "customerChannelFit": 70.00,
@@ -131,9 +151,9 @@ public class BlockController {
                                           "customerTask": "신발 관리",
                                           "productGap": "전용 제품 없음",
                                           "competitorActivity": "경쟁 제품 출시 증가",
-                                          "relatedProducts": ["스타일러"],
-                                          "relatedTechnologies": ["히트펌프"],
-                                          "internalChecks": {"competitorComparison": "COMPLETE"}
+                                          "relatedProducts": [{"name": "스타일러", "status": "COMPLETE", "url": "https://example.com/lg-product"}],
+                                          "relatedTechnologies": [{"name": "히트펌프", "status": "COMPLETE", "url": "https://example.com/lg-technology"}],
+                                          "internalChecks": [{"type": "competitorComparison", "status": "COMPLETE", "note": "LG 및 경쟁사 4곳 확인"}]
                                         }
                                       }
                                     }

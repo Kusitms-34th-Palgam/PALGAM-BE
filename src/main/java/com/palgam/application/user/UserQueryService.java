@@ -90,7 +90,7 @@ public class UserQueryService {
         return new RecentSignalResponse(
                 blockId,
                 block.getTitle(),
-                block.getRelationType(),
+                block.getBusinessDivision(),
                 overallScore,
                 JsonNodes.toStringList(block.getKeywords()),
                 bookmarkedBlockIds.contains(blockId),

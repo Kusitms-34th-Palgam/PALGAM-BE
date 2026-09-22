@@ -14,7 +14,6 @@ import com.palgam.domain.analysis.BlockAnalysis;
 import com.palgam.domain.analysis.BlockAnalysisRepository;
 import com.palgam.domain.collection.Block;
 import com.palgam.domain.collection.BlockRepository;
-import com.palgam.domain.collection.RelationType;
 import com.palgam.domain.common.BusinessDivision;
 import com.palgam.domain.user.User;
 import com.palgam.domain.user.UserRepository;
@@ -106,6 +105,8 @@ class PositioningMapControllerIntegrationTest {
                 .andExpect(jsonPath("$.data.blocks[0].relativeY").value(0.000000))
                 .andExpect(jsonPath("$.data.blocks[0].coordinateStatus").value("READY"))
                 .andExpect(jsonPath("$.data.blocks[0].overallScore").value(96.00))
+                .andExpect(jsonPath("$.data.blocks[0].businessDivision").value("LIVING_SOLUTION"))
+                .andExpect(jsonPath("$.data.blocks[0].relationType").doesNotExist())
                 .andExpect(jsonPath("$.data.blocks[1].blockId").value(first.getId()))
                 .andExpect(jsonPath("$.data.blocks[1].displayOrder").value(1))
                 .andExpect(jsonPath("$.data.blocks[1].relativeX").value(1.000000))
@@ -271,6 +272,8 @@ class PositioningMapControllerIntegrationTest {
                 .andExpect(jsonPath("$.data.blocks[0].relativeX").value(1.000000))
                 .andExpect(jsonPath("$.data.blocks[0].relativeY").value(0.394500))
                 .andExpect(jsonPath("$.data.blocks[0].displayOrder").value(0))
+                .andExpect(jsonPath("$.data.blocks[0].businessDivision").value("LIVING_SOLUTION"))
+                .andExpect(jsonPath("$.data.blocks[0].relationType").doesNotExist())
                 .andExpect(jsonPath("$.data.blocks[0].coordinateStatus").doesNotExist());
     }
 
@@ -505,7 +508,6 @@ class PositioningMapControllerIntegrationTest {
                 title,
                 "포지셔닝 맵 fixture",
                 BusinessDivision.LIVING_SOLUTION,
-                RelationType.INNOVATION,
                 JsonNodeFactory.instance.arrayNode().add("키워드")));
     }
 

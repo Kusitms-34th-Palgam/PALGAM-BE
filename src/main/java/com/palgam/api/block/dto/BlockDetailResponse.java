@@ -1,9 +1,14 @@
 package com.palgam.api.block.dto;
 
 import com.palgam.domain.analysis.BlockDetailStatus;
+import com.palgam.domain.analysis.CustomerEvidenceSourceType;
+import com.palgam.domain.analysis.MarketCitationMetric;
+import com.palgam.domain.analysis.MarketResearchStatus;
+import com.palgam.domain.analysis.MarketScopeType;
 import com.palgam.domain.common.BusinessDivision;
 import io.swagger.v3.oas.annotations.media.Schema;
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 
@@ -28,6 +33,8 @@ public record BlockDetailResponse(
             BigDecimal score,
             List<Axis> axes,
             List<String> channels,
+            List<SourceCount> sourceCounts,
+            long totalEvidenceCount,
             List<Evidence> evidence
     ) {
     }
@@ -35,22 +42,65 @@ public record BlockDetailResponse(
     public record Axis(String name, BigDecimal score, String reason, String tone) {
     }
 
-    public record Evidence(String title, LocalDate date, String summary, String url) {
+    public record SourceCount(
+            CustomerEvidenceDisplayGroup displayGroup,
+            String label,
+            long count,
+            List<SourceTypeCount> sourceTypes
+    ) {
+    }
+
+    public record SourceTypeCount(CustomerEvidenceSourceType sourceType, long count) {
+    }
+
+    public record Evidence(
+            String title,
+            LocalDate date,
+            String summary,
+            String url,
+            CustomerEvidenceSourceType sourceType,
+            CustomerEvidenceDisplayGroup displayGroup
+    ) {
     }
 
     public record Market(
             BigDecimal score,
             String name,
             String scope,
+            String taxonomy,
+            String mappingLevel,
+            String mappingRationale,
+            MarketScopeType scopeType,
+            String scopeLabel,
+            MarketResearchStatus researchStatus,
+            String researchStatusReason,
+            String geography,
+            String currency,
+            Integer baseYear,
+            String contextMissingReason,
+            Size previousSize,
+            String previousSizeMissingReason,
             CurrentSize currentSize,
+            String currentSizeMissingReason,
             BigDecimal historicalCagr,
             String historicalCagrNote,
+            Short historicalCagrPeriodYears,
             BigDecimal recentGrowth,
             String recentGrowthPeriod,
+            String recentGrowthMissingReason,
             BigDecimal forecastCagr,
+            String forecastCagrMissingReason,
+            BigDecimal growthRateChangePp,
+            GrowthTrend growthTrend,
+            String growthTrendLabel,
+            GrowthRateChangeUnavailableReason growthRateChangeUnavailableReason,
             List<SeriesPoint> series,
-            Source source
+            Source source,
+            List<Citation> citations
     ) {
+    }
+
+    public record Size(Integer year, BigDecimal value, String unit) {
     }
 
     public record CurrentSize(Integer year, BigDecimal value, String unit) {
@@ -62,8 +112,18 @@ public record BlockDetailResponse(
     public record Source(String name, String url) {
     }
 
+    public record Citation(
+            MarketCitationMetric citedFor,
+            String sourceName,
+            String sourceUrl,
+            String citation,
+            Instant capturedAt
+    ) {
+    }
+
     public record LgOpportunity(
             BigDecimal score,
+            String gapStatus,
             String judgment,
             BigDecimal technologyFit,
             BigDecimal customerChannelFit,
@@ -72,9 +132,15 @@ public record BlockDetailResponse(
             String customerTask,
             String productGap,
             String competitorActivity,
-            List<String> relatedProducts,
-            List<String> relatedTechnologies,
-            Object internalChecks
+            List<RelatedItem> relatedProducts,
+            List<RelatedItem> relatedTechnologies,
+            List<InternalCheck> internalChecks
     ) {
+    }
+
+    public record RelatedItem(String name, String status, String url) {
+    }
+
+    public record InternalCheck(String type, String status, String note) {
     }
 }

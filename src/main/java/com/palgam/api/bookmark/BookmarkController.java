@@ -27,7 +27,9 @@ public class BookmarkController {
     @GetMapping
     @Operation(summary = "북마크 목록 조회",
             description = "인증된 사용자 본인이 북마크한 Block 목록을 최근 북마크한 순으로 반환한다. "
-                    + "keyword를 주면 title/summary/keywords 중 하나라도 부분일치하는 것만 반환한다.")
+                    + "각 항목에는 사업부, 최신 트렌드 점수와 해당 블록의 잠정평가 안내가 포함된다. "
+                    + "keyword를 주면 title/summary/keywords 중 하나라도 "
+                    + "부분일치하는 것만 반환한다.")
     @SecurityRequirement(name = "bearerAuth")
     public ApiResponse<BookmarkListResponse> bookmarks(
             @AuthenticationPrincipal Long userId,

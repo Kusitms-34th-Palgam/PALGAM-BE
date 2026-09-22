@@ -16,7 +16,6 @@ import com.palgam.domain.analysis.BlockAnalysis;
 import com.palgam.domain.analysis.BlockAnalysisRepository;
 import com.palgam.domain.collection.Block;
 import com.palgam.domain.collection.BlockRepository;
-import com.palgam.domain.collection.RelationType;
 import com.palgam.domain.common.BusinessDivision;
 import com.palgam.domain.user.Bookmark;
 import com.palgam.domain.user.BookmarkRepository;
@@ -186,14 +185,14 @@ class UserControllerIntegrationTest {
         Instant now = Instant.now();
 
         Block analyzed = blockRepository.save(new Block(
-                "분석 있는 블록", "요약", BusinessDivision.LIVING_SOLUTION, RelationType.INNOVATION,
+                "분석 있는 블록", "요약", BusinessDivision.LIVING_SOLUTION,
                 JsonNodeFactory.instance.arrayNode().add("robot_vacuum")));
         blockAnalysisRepository.save(new BlockAnalysis(
                 analyzed, 1, new BigDecimal("42.50"), new BigDecimal("0.70"), null, null, null, now));
         bookmarkRepository.save(new Bookmark(seededUser, analyzed));
 
         Block unanalyzed = blockRepository.save(new Block(
-                "분석 없는 블록", "요약", BusinessDivision.KITCHEN_SOLUTION, null,
+                "분석 없는 블록", "요약", BusinessDivision.KITCHEN_SOLUTION,
                 JsonNodeFactory.instance.arrayNode()));
 
         recentBlockViewRepository.save(new RecentBlockView(seededUser, unanalyzed, now.minus(1, ChronoUnit.HOURS)));
@@ -204,11 +203,13 @@ class UserControllerIntegrationTest {
                 .andExpect(jsonPath("$.data.length()").value(2))
                 .andExpect(jsonPath("$.data[0].blockId").value(analyzed.getId()))
                 .andExpect(jsonPath("$.data[0].overallScore").value(42.5))
-                .andExpect(jsonPath("$.data[0].relationType").value("INNOVATION"))
+                .andExpect(jsonPath("$.data[0].businessDivision").value("LIVING_SOLUTION"))
+                .andExpect(jsonPath("$.data[0].relationType").doesNotExist())
                 .andExpect(jsonPath("$.data[0].keywords[0]").value("robot_vacuum"))
                 .andExpect(jsonPath("$.data[0].isBookmarked").value(true))
                 .andExpect(jsonPath("$.data[1].blockId").value(unanalyzed.getId()))
                 .andExpect(jsonPath("$.data[1].overallScore").doesNotExist())
+                .andExpect(jsonPath("$.data[1].businessDivision").value("KITCHEN_SOLUTION"))
                 .andExpect(jsonPath("$.data[1].relationType").doesNotExist())
                 .andExpect(jsonPath("$.data[1].isBookmarked").value(false));
     }
@@ -221,12 +222,12 @@ class UserControllerIntegrationTest {
         Instant now = Instant.now();
 
         Block oldest = blockRepository.save(new Block(
-                "가장 오래된 블록", null, BusinessDivision.LIVING_SOLUTION, null, JsonNodeFactory.instance.arrayNode()));
+                "가장 오래된 블록", null, BusinessDivision.LIVING_SOLUTION, JsonNodeFactory.instance.arrayNode()));
         recentBlockViewRepository.save(new RecentBlockView(seededUser, oldest, now.minus(30, ChronoUnit.HOURS)));
 
         for (int i = 0; i < 20; i++) {
             Block block = blockRepository.save(new Block(
-                    "블록 " + i, null, BusinessDivision.LIVING_SOLUTION, null, JsonNodeFactory.instance.arrayNode()));
+                    "블록 " + i, null, BusinessDivision.LIVING_SOLUTION, JsonNodeFactory.instance.arrayNode()));
             recentBlockViewRepository.save(new RecentBlockView(seededUser, block, now.minus(i, ChronoUnit.HOURS)));
         }
 
@@ -253,7 +254,7 @@ class UserControllerIntegrationTest {
                 passwordEncoder.encode("password")));
 
         Block block = blockRepository.save(new Block(
-                "공용 블록", null, BusinessDivision.LIVING_SOLUTION, null, JsonNodeFactory.instance.arrayNode()));
+                "공용 블록", null, BusinessDivision.LIVING_SOLUTION, JsonNodeFactory.instance.arrayNode()));
         bookmarkRepository.save(new Bookmark(otherUser, block));
         recentBlockViewRepository.save(new RecentBlockView(seededUser, block, Instant.now()));
 
@@ -278,9 +279,9 @@ class UserControllerIntegrationTest {
         Instant now = Instant.now();
 
         Block living = blockRepository.save(new Block(
-                "리빙 블록", null, BusinessDivision.LIVING_SOLUTION, null, JsonNodeFactory.instance.arrayNode()));
+                "리빙 블록", null, BusinessDivision.LIVING_SOLUTION, JsonNodeFactory.instance.arrayNode()));
         Block kitchen = blockRepository.save(new Block(
-                "키친 블록", null, BusinessDivision.KITCHEN_SOLUTION, null, JsonNodeFactory.instance.arrayNode()));
+                "키친 블록", null, BusinessDivision.KITCHEN_SOLUTION, JsonNodeFactory.instance.arrayNode()));
         recentBlockViewRepository.save(new RecentBlockView(seededUser, living, now.minus(1, ChronoUnit.HOURS)));
         recentBlockViewRepository.save(new RecentBlockView(seededUser, kitchen, now));
 
@@ -300,20 +301,20 @@ class UserControllerIntegrationTest {
         Instant now = Instant.now();
 
         Block oldestLiving = blockRepository.save(new Block(
-                "가장 오래된 리빙 블록", null, BusinessDivision.LIVING_SOLUTION, null,
+                "가장 오래된 리빙 블록", null, BusinessDivision.LIVING_SOLUTION,
                 JsonNodeFactory.instance.arrayNode()));
         recentBlockViewRepository.save(
                 new RecentBlockView(seededUser, oldestLiving, now.minus(30, ChronoUnit.HOURS)));
 
         for (int i = 0; i < 20; i++) {
             Block block = blockRepository.save(new Block(
-                    "리빙 블록 " + i, null, BusinessDivision.LIVING_SOLUTION, null,
+                    "리빙 블록 " + i, null, BusinessDivision.LIVING_SOLUTION,
                     JsonNodeFactory.instance.arrayNode()));
             recentBlockViewRepository.save(new RecentBlockView(seededUser, block, now.minus(i, ChronoUnit.HOURS)));
         }
         // 다른 사업부 블록은 가장 최근이어도 필터링에 안 걸려야 한다
         Block kitchen = blockRepository.save(new Block(
-                "키친 블록", null, BusinessDivision.KITCHEN_SOLUTION, null, JsonNodeFactory.instance.arrayNode()));
+                "키친 블록", null, BusinessDivision.KITCHEN_SOLUTION, JsonNodeFactory.instance.arrayNode()));
         recentBlockViewRepository.save(new RecentBlockView(seededUser, kitchen, now.plus(1, ChronoUnit.HOURS)));
 
         String responseBody = mockMvc.perform(get("/api/users/me/recent-signals")
