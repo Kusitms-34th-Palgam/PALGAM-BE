@@ -123,21 +123,21 @@ public class BlockQueryService {
     /**
      * 최신 스냅샷의 원시 점수를 그대로 싣는다. Spring은 점수를 재산출하지 않는다.
      *
-     * <p>스냅샷은 5축 전체가 확정된 {@code READY}에서만 {@code overallScore}를 갖는다(DB
-     * 계약). 그 외 상태와 스냅샷 없음은 점수 미산출이므로 {@code null}로 내려보낸다.
-     * {@code coverage}는 상세 스냅샷에 대응 원시값이 없어 {@code READY}일 때 {@code 1.00}로
-     * 채우며, 이는 {@link ScoreStatus#of}가 {@code SCORED}를 고르게 하는 유일한 조건이다.
+     * <p>스냅샷에 {@code overallScore}가 존재할 때({@code READY} 완결 점수 또는 {@code PARTIAL} 잠정 점수)
+     * 원시 점수를 그대로 싣는다. {@code READY}이면서 점수가 있으면 {@code coverage}를 {@code 1.00}으로 채우고,
+     * {@code PARTIAL}이면서 점수가 있으면 {@code coverage}를 {@code null}로 두어
+     * {@link ScoreStatus#of}가 {@code PARTIAL}을 고르도록 한다.
+     * 점수 미산출 또는 스냅샷 없음은 {@code null}로 내려보낸다.
      */
     private BlockSummaryResponse toSummary(Block block,
                                            BlockDetailSnapshot snapshot,
                                            List<MegaTrendResponse> megaTrends,
                                            boolean bookmarked,
                                            long commentCount) {
-        boolean scored = snapshot != null
-                && snapshot.getStatus() == BlockDetailStatus.READY
-                && snapshot.getOverallScore() != null;
-        BigDecimal overallScore = scored ? snapshot.getOverallScore() : null;
-        BigDecimal coverage = scored ? FULL_COVERAGE : null;
+        BigDecimal overallScore = snapshot == null ? null : snapshot.getOverallScore();
+        BigDecimal coverage = (snapshot != null && snapshot.getStatus() == BlockDetailStatus.READY && overallScore != null)
+                ? FULL_COVERAGE
+                : null;
 
         return new BlockSummaryResponse(
                 block.getId(),

@@ -353,7 +353,7 @@ Python은 이 테이블들을 `(block_id, version)` 기준으로 멱등 적재�
 
 상태는 `PENDING/PARTIAL/READY/NOT_COMPARABLE`이다. 모든 점수의 `NULL`은 모름이고 실제 `0`과 다르다. `READY`가 요구하는 점수 집합은 행의 세대에 따라 다르다 — legacy(`gap_status IS NULL`) 행은 E5/M/F/경쟁공백/O/Overall을, V11(`gap_status IS NOT NULL`) 행은 E5/M/O/Overall을 모두 가져야 한다. `NOT_COMPARABLE`은 경쟁공백/O/Overall이 `NULL`이고 사유가 필수다. `historical_cagr`가 `NULL`이면 사유가 필수다.
 
-`PENDING`은 E5/M/F/경쟁공백/O/Overall을 모두 `NULL`로 둔다. `PARTIAL`은 일부 측정값을 보존할 수 있지만 Overall은 `NULL`이다. M은 시장 상대점수 3개가 모두 있을 때만, Overall은 E5/M/O가 모두 있을 때만 값을 가질 수 있도록 Flyway CHECK로 결측 대치를 차단한다. E5·M·O·Overall과 fit 점수는 모두 `0`~`100` 범위다.
+`PENDING`은 E5/M/F/경쟁공백/O/Overall을 모두 `NULL`로 둔다. `PARTIAL`은 확인된 구성요소(E5·M·O)만 평균낸 잠정 Overall을 보존할 수 있고, 셋 모두 없을 때만 Overall은 `NULL`이다. M은 시장 상대점수 3개가 모두 있을 때만, Overall은 확인된 구성요소가 있을 때만 값을 가질 수 있도록 Flyway CHECK로 결측 대치를 차단한다. E5·M·O·Overall과 fit 점수는 모두 `0`~`100` 범위다.
 
 경쟁공백과 `O`의 결합 규칙은 `gap_status`로 갈린다.
 
