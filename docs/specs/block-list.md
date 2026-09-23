@@ -76,9 +76,9 @@ Header: `Authorization: Bearer <accessToken>`
 |---|---|
 | `keyword` | title 부분 일치, 대소문자 구분 없음. 생략/빈 문자열은 필터 없음과 같다 |
 | `data.totalCount` | `keyword` 필터를 만족하는 전체 Block 수(현재 페이지 건수가 아니다) |
-| `data.items[].overallScore` | 그 Block의 최신 version **상세 스냅샷** 원시 `overall_score`. `null`이면 미산출, `0.00`은 측정된 값 |
+| `data.items[].overallScore` | 그 Block의 최신 version **상세 스냅샷** 원시 `overall_score`. `READY`뿐만 아니라 점수가 있는 `PARTIAL` 스냅샷도 해당 점수를 반환한다. 점수가 없으면 `null`, `0.00`은 측정된 값 |
 | `data.items[].coverage` | `READY`이면서 점수가 있으면 `1.00`, 그 외에는 `null`. 상세 스냅샷에 대응 원시값이 없어 호환 필드로만 채운다. `block_analysis.coverage`를 섞지 않는다 |
-| `data.items[].scoreStatus` | `READY`이면서 점수가 있으면 `SCORED`, 그 외에는 `PENDING`. 목록은 `PARTIAL`을 만들지 않는다 |
+| `data.items[].scoreStatus` | `READY`이면서 점수가 있으면 `SCORED`, `PARTIAL`이면서 점수가 있으면 `PARTIAL`, 그 외에는 `PENDING` |
 | `data.items[].analyzedAt` | 같은 상세 스냅샷의 `analyzed_at`. 스냅샷이 없으면 `null` |
 | `data.items[].businessDivision` | Block의 사업부 코드. 응답에 `relationType`은 내려가지 않는다 |
 | `data.assessmentNotice` | 기존 클라이언트 호환 필드. 조건과 무관하게 **항상 `null`** 이며 목록 수준 문구를 계산하지 않는다 |
@@ -89,8 +89,8 @@ Header: `Authorization: Bearer <accessToken>`
 |---|---|
 | 원천 행 | Block별 최대 `version`의 `block_detail_snapshot` 한 건 |
 | `overallScore` | 그 행의 `overall_score` 그대로. Spring은 재산출·보정하지 않는다 |
-| 상태 | 상세 스냅샷 `status`가 `READY`이고 `overall_score`가 있을 때만 점수를 표시한다 |
-| `PARTIAL` | DB CHECK상 `overall_score`가 `null`이므로 점수를 새로 만들지 않는다 |
+| 상태 | 상세 스냅샷 `status`가 `READY` 또는 `PARTIAL`이고 `overall_score`가 있을 때 점수를 표시한다 |
+| `PARTIAL` | 점수가 있으면 `overallScore`를 반환하고 `coverage`는 `null`, `scoreStatus`는 `PARTIAL`이다. 점수가 없으면 `null`이다 |
 | `PENDING`·`NOT_COMPARABLE`·스냅샷 없음 | 점수 없음. `overallScore`·`coverage` 모두 `null`, `scoreStatus`는 `PENDING` |
 | 정렬 1 | 점수 있는 Block 먼저, 점수 없는 Block 마지막 |
 | 정렬 2 | 점수 내림차순 |
@@ -114,7 +114,8 @@ Header: `Authorization: Bearer <accessToken>`
 - [ ] 검색 결과에도 `page`/`size` 페이지네이션이 정상 적용된다
 - [ ] 각 항목의 `overallScore`·`analyzedAt`이 그 Block의 최대 version `block_detail_snapshot` 값과 같고, 상세 조회의 `overall.score`와 일치한다
 - [ ] `READY` 스냅샷 점수는 `scoreStatus: "SCORED"`, `coverage: 1.00`으로 반환되고 `0.00`은 미산출이 아니라 측정값으로 반환된다
-- [ ] `PARTIAL`·`PENDING`·`NOT_COMPARABLE` 스냅샷과 스냅샷 없는 Block은 `overallScore`·`coverage`가 `null`, `scoreStatus`가 `PENDING`이다
+- [ ] `PARTIAL` 스냅샷에 점수가 있으면 그 점수와 `scoreStatus: "PARTIAL"`, `coverage: null`로 반환된다
+- [ ] 점수가 없는 `PARTIAL`·`PENDING`·`NOT_COMPARABLE` 스냅샷과 스냅샷 없는 Block은 `overallScore`·`coverage`가 `null`, `scoreStatus`가 `PENDING`이다
 - [ ] 목록 정렬이 스냅샷 점수 내림차순, 점수 없는 Block 마지막, 같은 점수 `id` 내림차순으로 고정되어 페이지 경계가 흔들리지 않는다
 - [ ] `assessmentNotice`가 항상 `null`이고 목록 응답에 다른 안내 문구가 나타나지 않는다
 - [ ] 목록 항목은 `businessDivision`을 반환하고 `relationType`을 반환하지 않는다

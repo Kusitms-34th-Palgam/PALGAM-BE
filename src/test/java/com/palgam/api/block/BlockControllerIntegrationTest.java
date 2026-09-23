@@ -161,7 +161,7 @@ class BlockControllerIntegrationTest {
 
     @Test
     @Transactional
-    @DisplayName("PARTIAL 상세의 null 점수를 만들지 않고 PENDING으로 반환한다")
+    @DisplayName("PARTIAL 상세에 점수가 없으면 PENDING으로 반환한다")
     void returnsPendingWhenLatestSnapshotIsPartial() throws Exception {
         Block block = saveBlock("부분 상세 블록");
         insertUnscoredSnapshot(block, 1, "PARTIAL", "상세 평가 진행 중");
@@ -170,6 +170,25 @@ class BlockControllerIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.items[?(@.id == %d)].scoreStatus".formatted(block.getId()))
                         .value("PENDING"))
+                .andExpect(jsonPath("$.data.items[?(@.id == %d)].overallScore".formatted(block.getId()))
+                        .value(org.hamcrest.Matchers.hasItem(org.hamcrest.Matchers.nullValue())))
+                .andExpect(jsonPath("$.data.items[?(@.id == %d)].coverage".formatted(block.getId()))
+                        .value(org.hamcrest.Matchers.hasItem(org.hamcrest.Matchers.nullValue())));
+    }
+
+    @Test
+    @Transactional
+    @DisplayName("PARTIAL 상세에 점수가 있으면 PARTIAL 상태와 해당 overallScore를 반환한다")
+    void returnsPartialScoreWhenPresent() throws Exception {
+        Block block = saveBlock("부분 점수 있는 블록");
+        insertPartialSnapshotWithScore(block, 1, "42.00", "2026-09-18T00:00:00Z");
+
+        mockMvc.perform(get("/api/blocks").header(HttpHeaders.AUTHORIZATION, bearer()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items[?(@.id == %d)].scoreStatus".formatted(block.getId()))
+                        .value("PARTIAL"))
+                .andExpect(jsonPath("$.data.items[?(@.id == %d)].overallScore".formatted(block.getId()))
+                        .value(org.hamcrest.Matchers.hasItem(org.hamcrest.Matchers.comparesEqualTo(42.0))))
                 .andExpect(jsonPath("$.data.items[?(@.id == %d)].coverage".formatted(block.getId()))
                         .value(org.hamcrest.Matchers.hasItem(org.hamcrest.Matchers.nullValue())));
     }
@@ -481,6 +500,25 @@ class BlockControllerIntegrationTest {
                 )
                 """,
                 block.getId(), version, status, reason, status, timestamp, timestamp, timestamp);
+    }
+
+    private void insertPartialSnapshotWithScore(Block block, int version, String overallScore, String analyzedAt) {
+        Timestamp timestamp = Timestamp.from(Instant.parse(analyzedAt));
+        jdbcTemplate.update(
+                """
+                insert into block_detail_snapshot (
+                    block_id, version, formula_version, dataset_version, status,
+                    overall_score, overall_summary, customer_evidence_score,
+                    historical_cagr_note, channels, related_products, related_technologies,
+                    internal_checks, analyzed_at, created_at, updated_at
+                ) values (
+                    ?, ?, 'absolute-v2', 'block-list-test', 'PARTIAL', cast(? as numeric),
+                    '잠정 판단', 42.00,
+                    '비교 가능한 과거 데이터 없음', '[]'::jsonb, '[]'::jsonb, '[]'::jsonb,
+                    '{}'::jsonb, ?, ?, ?
+                )
+                """,
+                block.getId(), version, overallScore, timestamp, timestamp, timestamp);
     }
 
     private void assertDetailScore(Block block, double score) throws Exception {
